@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Field Task Tracker</title>
 <style>
   :root{
@@ -49,13 +49,13 @@
     border-radius:8px; padding:6px 10px; font-size:12px; cursor:pointer;
   }
 
-  #login-screen, #dashboard-gate{
+  #login-screen{
     max-width:380px; margin:12vh auto 0; background:#fff; padding:32px 26px;
     border-radius:14px; box-shadow:0 1px 3px rgba(15,42,63,.08), 0 8px 24px rgba(15,42,63,.06);
   }
-  #login-screen .tagmark, #dashboard-gate .tagmark{width:14px;height:14px;background:var(--amber);border-radius:3px;transform:rotate(45deg);margin:0 auto 18px;}
-  #login-screen h1, #dashboard-gate h1{text-align:center; font-size:19px; color:var(--navy); margin:0 0 4px;}
-  #login-screen p.sub, #dashboard-gate p.sub{text-align:center; color:var(--grey); font-size:13px; margin:0 0 24px;}
+  #login-screen .tagmark{width:14px;height:14px;background:var(--amber);border-radius:3px;transform:rotate(45deg);margin:0 auto 18px;}
+  #login-screen h1{text-align:center; font-size:19px; color:var(--navy); margin:0 0 4px;}
+  #login-screen p.sub{text-align:center; color:var(--grey); font-size:13px; margin:0 0 24px;}
   label{display:block; font-size:12px; font-weight:600; color:var(--navy-2); margin:14px 0 6px; text-transform:uppercase; letter-spacing:.4px;}
   select, input[type=text], input[type=password], textarea{
     width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:8px;
@@ -234,850 +234,317 @@
   #save-btn{background:var(--navy); color:#fff;}
   #assign-select{margin-top:6px;}
   #modal-msg{font-size:12.5px; margin-top:10px; text-align:center;}
+
+  /* new in this version */
+  .nav{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;}
+  header.app .nav button{background:transparent; color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:8px; padding:6px 10px; font-size:12px; cursor:pointer;}
+  header.app .nav button.active{background:#fff; color:var(--navy);}
+  .status-Closed{background:var(--green-bg); color:var(--green);}
+  .more{margin:6px 0 0;}
+  .notes-old{white-space:pre-wrap; font-size:12.5px; background:var(--grey-bg); border-radius:8px; padding:8px 10px; margin-top:8px; max-height:130px; overflow:auto;}
+  .count-line{font-size:12.5px; color:var(--grey); padding:4px 2px 10px;}
+  input[type=password].pin{letter-spacing:4px;}
+  table.dash-table tr.click{cursor:pointer;}
+  [hidden]{display:none !important;}
+  #view-dash{max-width:1100px;}
 </style>
 </head>
 <body>
 
-<div id="login-screen">
+<div id="login-screen" class="box">
   <div class="tagmark"></div>
   <h1>Field Task Tracker</h1>
   <p class="sub">POS &amp; Non-POS breakdown &amp; installation updates</p>
   <label for="login-name">Your name</label>
   <select id="login-name"></select>
-  <button class="primary" onclick="doLogin()">Log in</button>
-  <button class="ghost" onclick="showDashboardGate()">View Dashboard</button>
+  <label for="login-pin">PIN</label>
+  <input type="password" id="login-pin" class="pin" inputmode="numeric" maxlength="8" autocomplete="current-password">
+  <button class="primary" id="login-btn">Log in</button>
   <div id="login-error" class="auth-error"></div>
 </div>
 
-<div id="dashboard-gate" style="display:none;">
-  <div class="tagmark"></div>
-  <h1>Dashboard</h1>
-  <p class="sub">Enter the dashboard password to continue</p>
-  <label for="dashboard-password">Password</label>
-  <input type="password" id="dashboard-password" placeholder="••••••••" onkeydown="if(event.key==='Enter') viewDashboard()">
-  <button class="primary" onclick="viewDashboard()">View Dashboard</button>
-  <button class="ghost" onclick="backToLogin()">Back</button>
-  <div id="dashboard-gate-error" class="auth-error"></div>
-</div>
-
-<div id="dashboard-view" style="display:none;">
+<div id="app" hidden>
   <header class="app">
-    <div class="brand">
-      <div class="tag"></div>
-      <div><h1>Dashboard</h1></div>
+    <div class="brand"><div class="tag"></div><div><h1>Task Tracker</h1><div class="who" id="who"></div></div></div>
+    <div class="nav">
+      <button data-view="jobs">Jobs</button>
+      <button data-view="dash">Dashboard</button>
+      <button data-view="people">People</button>
+      <button id="pin-btn">PIN</button>
+      <button id="logout-btn">Log out</button>
     </div>
-    <button class="logout" onclick="backToLogin()">Close</button>
   </header>
-  <main id="dashboard-main">
-    <div class="dash-top-row">
-      <div class="dash-card">
-        <div class="dash-section-title"><span class="swatch"></span>Overall Summary</div>
-        <div class="stat-grid" id="dash-overall"></div>
-      </div>
 
-      <div class="dash-card">
-        <div class="dash-section-title"><span class="swatch"></span>Today</div>
-        <div class="dash-hint">Live — refreshes automatically while this screen is open.</div>
-        <div class="stat-grid" id="dash-daily"></div>
-      </div>
-    </div>
-
-    <div class="dash-grid">
-      <div class="dash-card">
-        <div class="dash-section-title"><span class="swatch"></span>By Category</div>
-        <div id="dash-category"></div>
-      </div>
-
-      <div class="dash-card">
-        <div class="dash-section-title"><span class="swatch"></span>By Tech Lead</div>
-        <div id="dash-techlead"></div>
-      </div>
-
-      <div class="dash-card">
-        <div class="dash-section-title"><span class="swatch"></span>By Technician</div>
-        <div id="dash-technician"></div>
-      </div>
-    </div>
-  </main>
-</div>
-
-<div id="app" style="display:none;">
-  <header class="app">
-    <div class="brand">
-      <div class="tag"></div>
-      <div>
-        <h1>Task Tracker</h1>
-        <div class="who" id="who-label"></div>
-      </div>
-    </div>
-    <button class="logout" onclick="logout()">Log out</button>
-  </header>
-  <main>
-    <div class="search-bar">
-      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-      <input type="text" id="search-input" placeholder="Search jobs — merchant, TID, location, technician…" oninput="onSearchInput()" autocomplete="off">
-      <button type="button" class="search-clear" id="search-clear" onclick="clearSearch()" style="display:none;" aria-label="Clear search">✕</button>
-    </div>
-    <div class="tabs" id="cat-tabs"></div>
+  <main id="view-jobs">
+    <div class="search-bar"><input type="text" id="search" placeholder="Search merchant, TID, location, technician…" autocomplete="off" style="padding-left:12px"></div>
+    <div class="tabs" id="tabs"></div>
     <div class="filters" id="filters"></div>
-    <div id="task-list"></div>
+    <div class="count-line" id="count-line"></div>
+    <div id="list"></div>
+    <button class="ghost more" id="more" hidden>Load more</button>
+  </main>
+
+  <main id="view-dash" hidden></main>
+
+  <main id="view-people" hidden>
+    <button class="primary" id="add-person" style="margin:0 0 14px">Add person</button>
+    <div id="people"></div>
   </main>
 </div>
 
-<div id="modal-bg" onclick="if(event.target===this) closeModal()">
-  <div id="modal">
-    <h2 id="modal-title"></h2>
-    <div class="addr" id="modal-addr"></div>
-    <div class="field-row"><span>Category:</span><span id="modal-cat"></span></div>
-    <div class="field-row"><span>Machine type:</span><span id="modal-machine"></span></div>
-    <div class="field-row"><span id="modal-ref-label">Ref:</span><span id="modal-ref"></span></div>
-    <div class="field-row" id="modal-ref2-row" style="display:none;"><span id="modal-ref2-label">SA No:</span><span id="modal-ref2"></span></div>
-    <div class="field-row" id="modal-srid-row" style="display:none;"><span>Trackable SR ID:</span><span id="modal-srid"></span></div>
-    <div class="field-row"><span>Tech Lead:</span><span id="modal-lead"></span></div>
-    <div class="field-row" id="modal-tech-row"><span>Technician:</span><span id="modal-tech"></span></div>
-
-    <div id="assign-block" style="display:none;">
-      <label for="assign-select">Allocate technician</label>
-      <select id="assign-select"></select>
-    </div>
-
-    <label>Status</label>
-    <div class="status-options" id="status-options"></div>
-
-    <label for="notes-input">Add a note (reason for delay, parts needed, etc.)</label>
-    <textarea id="notes-input" rows="3" placeholder="Optional note..."></textarea>
-
-    <div id="modal-actions">
-      <button id="cancel-btn" onclick="closeModal()">Cancel</button>
-      <button id="save-btn" onclick="saveTask()">Save update</button>
-    </div>
-    <div id="modal-msg"></div>
-  </div>
-</div>
+<div id="modal-bg"><div id="modal"></div></div>
 
 <script>
-/* =========================================================
-   CONFIG — paste your Apps Script Web App URL here
-   ========================================================= */
-const API_URL = "https://script.google.com/macros/s/AKfycby7EqEuGUsgMm9kj2FpeocHKUVYpci265Tk0wON0ScqRdK450-tFSloXXal5QiXeZ9K2w/exec";
+/* ========= PASTE YOUR TWO SUPABASE VALUES HERE =========
+   Supabase > Project Settings > Data API (URL) and API Keys (publishable key).
+   Never put the "secret" key in this file. */
+const SUPABASE_URL = 'https://kwfsqathjxqbrdwlrwmg.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_C3dhOq_Bc3Yz6JSgHov_Gg_CaCyDDiD';
 
-/* =========================================================
-   Name lists for the login dropdown and the "Allocate
-   technician" dropdown. These are now fetched LIVE from the
-   Config sheet (via the backend's 'names' action) on page
-   load, in loadNames() below — so adding a tech lead or
-   technician to Config just works, with nothing to edit here.
-   Start empty; populateNameDropdown() re-renders once loadNames()
-   fills them in.
-   ========================================================= */
-let LEAD_NAMES = [];   // Config rows 3-9, filled in by loadNames()
-let TECH_NAMES = [];   // Config rows 14+, filled in by loadNames()
+const TABS = [['New Installation','POS Courier'],['Field Visit','POS Field Visit'],['Field Transfer','POS Field Transfer'],['Breakdown','Breakdown'],['Service Agreement','Service Agreements']];
+const SET_STATUSES = ['Pending','Need Workshop Attention','Need Further Attention','Completed'];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+const store = {
+  get(){ try{ return JSON.parse(localStorage.getItem('tt-session')); }catch(e){ return null; } },
+  set(v){ try{ v ? localStorage.setItem('tt-session', JSON.stringify(v)) : localStorage.removeItem('tt-session'); }catch(e){} }
+};
+let me = null, names = [], view = 'jobs', tab = TABS[0][0], filter = 'Open', query = '', tasks = [], total = 0, seq = 0;
+
+async function rpc(fn, args = {}){
+  const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+    method:'POST', headers:{ apikey: SUPABASE_KEY, 'Content-Type':'application/json' }, body: JSON.stringify(args)
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok){
+    if (String(data && data.message).includes('SESSION_EXPIRED')){ signOut(); throw new Error('Please log in again'); }
+    throw new Error((data && data.message) || 'Server error');
+  }
+  return data;
+}
+const call = (fn, args = {}) => rpc(fn, Object.assign({ p_token: me.token }, args));
+
+/* ---------- login ---------- */
 async function loadNames(){
   try{
-    const res = await api('names');
-    if (res.ok){
-      LEAD_NAMES = res.leads || [];
-      TECH_NAMES = res.technicians || [];
-    } else {
-      console.error('Could not load names from Config:', res.error);
+    names = await rpc('app_names');
+    const groups = [['lead','Tech Leads'],['tech','Technicians'],['admin','Office']];
+    $('login-name').innerHTML = groups.map(([r,l]) => `<optgroup label="${l}">` +
+      names.filter(n => n.role === r).map(n => `<option>${esc(n.name)}</option>`).join('') + '</optgroup>').join('');
+  }catch(e){ showError('Could not reach the server. Check your connection and reload.'); }
+}
+function showError(t){ $('login-error').textContent = t; $('login-error').style.display = t ? 'block' : 'none'; }
+async function login(){
+  showError('');
+  try{
+    const r = await rpc('app_login', { p_name: $('login-name').value, p_pin: $('login-pin').value });
+    if (r.error) return showError(r.error);
+    me = r; store.set(me); $('login-pin').value = ''; start();
+  }catch(e){ showError(e.message); }
+}
+function signOut(){
+  me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
+  $('app').hidden = true; $('login-screen').hidden = false;
+}
+function start(){
+  $('login-screen').hidden = true; $('app').hidden = false;
+  $('who').textContent = me.name + ' · ' + {lead:'Tech Lead', tech:'Technician', admin:'Office'}[me.role];
+  document.querySelector('[data-view=dash]').hidden = me.role === 'tech';
+  document.querySelector('[data-view=people]').hidden = me.role !== 'admin';
+  filter = 'Open'; tab = TABS[0][0];
+  show('jobs', true);
+}
+function show(v, first){
+  view = v;
+  ['jobs','dash','people'].forEach(x => $('view-' + x).hidden = x !== v);
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  if (v === 'jobs') loadTasks(false, first);
+  if (v === 'dash') loadDashboard();
+  if (v === 'people') loadPeople();
+}
+
+/* ---------- job list: 50 at a time ---------- */
+async function loadTasks(append, pickTab){
+  const mine = ++seq;
+  if (!append && !tasks.length) $('list').innerHTML = '<div class="empty">Loading…</div>';
+  try{
+    const r = await call('app_tasks', { p_tab: tab, p_status: filter, p_search: query, p_offset: append ? tasks.length : 0 });
+    if (mine !== seq) return;                      // a newer request replaced this one
+    if (pickTab && !r.counts[tab]){
+      const t = TABS.find(x => r.counts[x[0]]);
+      if (t){ tab = t[0]; return loadTasks(false); }
     }
-  }catch(e){
-    console.error('Could not reach server to load names:', e);
-  }
-  populateNameDropdown();
+    tasks = append ? tasks.concat(r.tasks) : r.tasks; total = r.total;
+    renderTabs(r.counts); renderList();
+  }catch(e){ if (me && mine === seq) $('count-line').textContent = 'Could not load: ' + e.message; }
 }
-
-let SESSION = null; // {role, name, techLead/locations}
-let TASKS = [];
-let CURRENT_FILTER = 'All';
-
-/* Free-text search across a tech/lead's own job list (whatever getTasks
-   already scoped to them server-side — search never reaches beyond
-   that). While a query is active it takes over from the tab/status
-   filters entirely, searching every job the user can see regardless of
-   SubCategory or Status, since a tech hunting for "that job in
-   Kandy" doesn't want to have to guess which tab it's filed under
-   first. Clearing the box (the ✕ button, or emptying the field)
-   returns to normal tab/filter browsing exactly where it left off. */
-let SEARCH_QUERY = '';
-let SEARCH_DEBOUNCE_TIMER = null;
-
-/* Live-refresh: both the task list and the dashboard poll the Apps
-   Script backend on this interval while their view is open, so new
-   syncs from the input tabs (and dashboard changes) show up without
-   the user having to log out/in or re-enter the password. Kept quiet
-   (no loading spinner) and skipped while hidden/backgrounded or while
-   a task modal is open, so it never yanks something out from under an
-   active edit. Tune this up if the team grows large enough to worry
-   about Apps Script execution quotas. */
-const POLL_INTERVAL_MS = 20000;
-let TASK_POLL_TIMER = null;
-let DASH_POLL_TIMER = null;
-let DASH_PASSWORD_CACHE = null; // kept in memory only, never persisted
-
-/* Tabs split tasks by SubCategory so POS installs, breakdowns, and service
-   agreements don't all sit in one long mixed list. Keyed on the exact
-   SubCategory value coming from the sheet — update here if a SubCategory
-   name changes or a new one is added. */
-const TAB_DEFS = [
-  { key: 'New Installation', label: 'POS Courier' },
-  { key: 'Field Visit', label: 'POS Field Visit' },
-  { key: 'Field Transfer', label: 'POS Field Transfer' },
-  { key: 'Breakdown', label: 'Breakdown' },
-  { key: 'Service Agreement', label: 'Service Agreements' }
-];
-let CURRENT_TAB = TAB_DEFS[0].key;
-let ACTIVE_TASK = null;
-
-function populateNameDropdown(){
-  const sel = document.getElementById('login-name');
-  sel.innerHTML = ''; // safe to call more than once (e.g. a future manual refresh)
-  const leadGroup = document.createElement('optgroup');
-  leadGroup.label = 'Tech Leads';
-  LEAD_NAMES.forEach(n=>{
-    const opt = document.createElement('option');
-    opt.value = n; opt.textContent = n;
-    leadGroup.appendChild(opt);
-  });
-  sel.appendChild(leadGroup);
-
-  const techGroup = document.createElement('optgroup');
-  techGroup.label = 'Technicians';
-  TECH_NAMES.forEach(n=>{
-    const opt = document.createElement('option');
-    opt.value = n; opt.textContent = n;
-    techGroup.appendChild(opt);
-  });
-  sel.appendChild(techGroup);
+function renderTabs(counts){
+  $('tabs').hidden = $('filters').hidden = !!query;
+  $('tabs').innerHTML = TABS.map(([k,l]) => `<button data-tab="${k}" class="${k===tab?'active':''}"><span>${l}</span><span class="count">${counts[k]||0}</span></button>`).join('');
+  const f = ['Open','Unassigned','Pending','Need Workshop Attention','Need Further Attention','Completed','Closed','All'];
+  if (me.role === 'admin') f.splice(1, 0, 'No tech lead');
+  $('filters').innerHTML = f.map(s => `<button data-filter="${s}" class="${s===filter?'active':''}">${s}</button>`).join('');
 }
-loadNames();
-
-async function api(action, params={}, method='GET', body=null){
-  let url = API_URL + '?action=' + action;
-  Object.keys(params).forEach(k=> url += '&'+k+'='+encodeURIComponent(params[k]));
-  const opts = { method };
-  if (method === 'POST'){
-    opts.headers = { 'Content-Type': 'text/plain' }; // avoids CORS preflight on Apps Script
-    opts.body = JSON.stringify(body);
-  }
-  const res = await fetch(url, opts);
-  return res.json();
+function refOf(t){
+  if (t.sub_category === 'Service Agreement') return t.serial ? ['Serial', t.serial] : ['SA No', t.ref_no];
+  if (t.sub_category === 'Breakdown') return [t.category === 'Non-POS' ? 'BR Code' : 'TID Number', t.ref_no];
+  return ['TID', t.ref_no];
 }
-
-async function doLogin(){
-  const name = document.getElementById('login-name').value;
-  const errEl = document.getElementById('login-error');
-  errEl.style.display = 'none';
-  try{
-    const res = await api('login', { name });
-    if (!res.ok){ errEl.textContent = res.error || 'Login failed'; errEl.style.display='block'; return; }
-    SESSION = res;
-    document.getElementById('login-screen').style.display = 'none';
-    document.getElementById('app').style.display = 'block';
-    document.getElementById('who-label').textContent =
-      SESSION.name + ' · ' + (SESSION.role === 'lead' ? 'Tech Lead' : 'Technician');
-    loadTasks();
-  }catch(e){
-    errEl.textContent = 'Could not reach the server. Check your connection.';
-    errEl.style.display = 'block';
-  }
-}
-
-function logout(){
-  stopTaskPolling();
-  SESSION = null; TASKS = [];
-  SEARCH_QUERY = '';
-  const searchInput = document.getElementById('search-input');
-  if (searchInput) searchInput.value = '';
-  const searchClear = document.getElementById('search-clear');
-  if (searchClear) searchClear.style.display = 'none';
-  document.getElementById('login-screen').style.display = 'block';
-  document.getElementById('app').style.display = 'none';
-}
-
-function showDashboardGate(){
-  document.getElementById('login-screen').style.display = 'none';
-  document.getElementById('dashboard-gate').style.display = 'block';
-  document.getElementById('dashboard-password').value = '';
-  document.getElementById('dashboard-gate-error').style.display = 'none';
-  document.getElementById('dashboard-password').focus();
-}
-
-function backToLogin(){
-  stopDashPolling();
-  DASH_PASSWORD_CACHE = null;
-  document.getElementById('dashboard-gate').style.display = 'none';
-  document.getElementById('dashboard-view').style.display = 'none';
-  document.getElementById('login-screen').style.display = 'block';
-}
-
-async function viewDashboard(){
-  const pw = document.getElementById('dashboard-password').value;
-  const errEl = document.getElementById('dashboard-gate-error');
-  errEl.style.display = 'none';
-  try{
-    const res = await api('', {}, 'POST', { action: 'dashboard', password: pw });
-    if (!res.ok){ errEl.textContent = res.error || 'Incorrect password.'; errEl.style.display = 'block'; return; }
-    DASH_PASSWORD_CACHE = pw;
-    renderDashboard(res);
-    document.getElementById('dashboard-gate').style.display = 'none';
-    document.getElementById('dashboard-view').style.display = 'block';
-    startDashPolling();
-  }catch(e){
-    errEl.textContent = 'Could not reach the server. Check your connection.';
-    errEl.style.display = 'block';
-  }
-}
-
-function startDashPolling(){
-  stopDashPolling();
-  DASH_POLL_TIMER = setInterval(refreshDashboardSilently, POLL_INTERVAL_MS);
-}
-
-function stopDashPolling(){
-  if (DASH_POLL_TIMER){ clearInterval(DASH_POLL_TIMER); DASH_POLL_TIMER = null; }
-}
-
-/* Re-fetches dashboard data quietly and re-renders in place. Reuses the
-   password already entered this session — nothing is written to
-   localStorage/sessionStorage, so it's gone as soon as the tab closes
-   or the user hits Close. */
-async function refreshDashboardSilently(){
-  if (!DASH_PASSWORD_CACHE) return;
-  if (document.getElementById('dashboard-view').style.display === 'none') return;
-  if (document.visibilityState !== 'visible') return;
-  try{
-    const res = await api('', {}, 'POST', { action: 'dashboard', password: DASH_PASSWORD_CACHE });
-    if (res.ok) renderDashboard(res);
-  }catch(e){
-    // silent — the next poll will just retry
-  }
-}
-
-const STAT_COLORS = {
-  'Total Tasks': 'navy', 'Completed': 'green', 'Pending': 'amber',
-  'In Progress': 'grey', 'Unassigned': 'grey', '% Completed': 'navy',
-  'Need Workshop Attention': 'blue', 'Need Further Attention': 'red',
-  'Date': 'grey', 'Assigned Today': 'blue', 'Completed Today': 'green',
-  'Currently Open': 'amber', 'Overdue (Open)': 'red'
-};
-
-function statTile(label, value){
-  const color = STAT_COLORS[label] || 'navy';
-  return `<div class="stat-tile c-${color}"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div></div>`;
-}
-
-function pctBadgeClass(pctStr){
-  const num = parseFloat(pctStr);
-  if (isNaN(num)) return 'grey';
-  if (num >= 70) return 'green';
-  if (num >= 30) return 'amber';
-  return 'red';
-}
-
-function renderDashboard(data){
-  document.getElementById('dash-overall').innerHTML =
-    Object.keys(data.overall).map(k => statTile(k, data.overall[k])).join('');
-  document.getElementById('dash-daily').innerHTML =
-    Object.keys(data.daily).map(k => statTile(k, data.daily[k])).join('');
-
-  renderDashTable('dash-category', ['Category','Sub-Category','Total','Completed','Pending','% Complete','Overdue'], data.category);
-  renderDashTable('dash-techlead', ['Tech Lead','Total','Completed','Pending','% Complete','Overdue'], data.byTechLead);
-  renderTechniciansByLead('dash-technician', data.byTechnician);
-}
-
-function buildDashTableHtml(headers, rows){
-  const pctCol = headers.indexOf('% Complete');
-  const overdueCol = headers.indexOf('Overdue');
-  let html = '<div class="dash-table-wrap"><table class="dash-table"><thead><tr>' +
-    headers.map(h => `<th>${escapeHtml(h)}</th>`).join('') + '</tr></thead><tbody>';
-  rows.forEach(r => {
-    html += '<tr>' + r.map((c, i) => {
-      if (i === pctCol) {
-        return `<td><span class="pct-badge pct-${pctBadgeClass(c)}">${escapeHtml(c)}</span></td>`;
-      }
-      if (i === overdueCol) {
-        const n = parseInt(c, 10) || 0;
-        return n > 0
-          ? `<td><span class="pct-badge pct-red">${escapeHtml(c)}</span></td>`
-          : `<td>${escapeHtml(c)}</td>`;
-      }
-      return `<td>${escapeHtml(c)}</td>`;
-    }).join('') + '</tr>';
-  });
-  html += '</tbody></table></div>';
-  return html;
-}
-
-function renderDashTable(containerId, headers, rows){
-  const el = document.getElementById(containerId);
-  if (!rows || !rows.length){ el.innerHTML = '<div class="empty">No data yet.</div>'; return; }
-  el.innerHTML = buildDashTableHtml(headers, rows);
-}
-
-/** Technician rows come as [Technician, TechLead, Total, Completed, Pending, %Complete].
- *  Groups them under a subheading per tech lead instead of one long mixed table,
- *  so each lead's team is visually its own block. */
-function renderTechniciansByLead(containerId, rows){
-  const el = document.getElementById(containerId);
-  if (!rows || !rows.length){ el.innerHTML = '<div class="empty">No data yet.</div>'; return; }
-
-  const groups = new Map();
-  rows.forEach(r => {
-    const lead = r[1] || 'Unassigned';
-    if (!groups.has(lead)) groups.set(lead, []);
-    groups.get(lead).push(r);
-  });
-
-  const leadNames = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b));
-  let html = '';
-  leadNames.forEach(lead => {
-    // r = [Technician, TechLead, Total, Completed, Pending, %Complete, Overdue]
-    const teamRows = groups.get(lead).map(r => [r[0], r[2], r[3], r[4], r[5], r[6]]);
-    html += `<div class="dash-subgroup">
-      <div class="dash-subtitle"><span>${escapeHtml(lead)}</span><span class="count">${teamRows.length} technician${teamRows.length === 1 ? '' : 's'}</span></div>
-      ${buildDashTableHtml(['Technician','Total','Completed','Pending','% Complete','Overdue'], teamRows)}
+function renderList(){
+  $('count-line').textContent = total ? `Showing ${tasks.length} of ${total} job${total===1?'':'s'}` : '';
+  let last = null, html = '';
+  tasks.forEach((t, i) => {
+    const loc = t.location || 'No Location';
+    if (loc !== last){ html += `<div class="location-title"><span>${esc(loc)}</span></div>`; last = loc; }
+    const [label, value] = refOf(t);
+    html += `<div class="task-card" data-i="${i}">
+      <div class="top"><div><div class="merchant">${esc(t.merchant_name || '(no name)')}</div>
+        <div class="meta">${esc(t.sub_category)}${t.machine_type ? ' · ' + esc(t.machine_type) : ''}</div></div>
+        <span class="status-chip status-${esc(t.status.replace(/\s+/g,''))}">${esc(t.status)}</span></div>
+      ${value ? `<div class="ref-row"><span class="ref-label">${label}:</span><span class="ref-value">${esc(value)}</span>
+        <button type="button" class="copy-btn" data-copy="${esc(value)}" title="Copy" style="width:auto;padding:0 6px;font-size:11px">Copy</button></div>` : ''}
+      <div class="bottom"><span>${esc(t.task_code)}${t.technician ? ' · ' + esc(t.technician) : ''}</span>
+        <span class="${t.delay_days > 3 ? 'delay-flag' : ''}">${t.delay_days == null ? '' : t.delay_days + (t.delay_days > 3 ? 'd overdue' : 'd')}</span></div>
     </div>`;
   });
-  el.innerHTML = html;
+  $('list').innerHTML = html || '<div class="empty">No jobs here.</div>';
+  $('more').hidden = tasks.length >= total;
 }
 
-// Backend sends the ref number under the key 'RefNo (TID/SaleCode)'
-// (matches the Tasks sheet's header text exactly). The rest of the app
-// reads the simpler task.RefNo, so normalize it once right after fetch.
-function normalizeTask(t){
-  t.RefNo = t['RefNo (TID/SaleCode)'];
-  return t;
+/* ---------- update a job ---------- */
+function openModal(html){ $('modal').innerHTML = html; $('modal-bg').style.display = 'flex'; }
+function closeModal(){ $('modal-bg').style.display = 'none'; }
+const opts = (list, sel, blank) => `<option value="">${blank}</option>` +
+  list.map(n => `<option value="${esc(n)}" ${n===sel?'selected':''}>${esc(n)}</option>`).join('');
+const row = (k, v) => v ? `<div class="field-row"><span>${k}:</span><span>${esc(v)}</span></div>` : '';
+
+function openTask(t){
+  const [label, value] = refOf(t);
+  const techs = names.filter(n => n.role === 'tech').map(n => n.name);
+  if (me.role === 'lead') techs.unshift(me.name);
+  const leads = names.filter(n => n.role === 'lead').map(n => n.name);
+  openModal(`<h2>${esc(t.merchant_name || t.task_code)}</h2><div class="addr">${esc(t.address)}</div>
+    ${row('Job', t.task_code)}${row('Category', t.category + ' — ' + t.sub_category)}${row('Bank/Customer', t.bank_customer)}
+    ${row(label, value)}${t.sub_category==='Service Agreement' && t.serial ? row('SA No', t.ref_no) : ''}
+    ${row('Machine', t.machine_type)}${row('Trackable SR ID', t.trackable_sr_id)}${row('Assigned on', t.date_assigned)}
+    ${row('Tech Lead', t.tech_lead || '—')}${row('Technician', t.technician || 'Unassigned')}
+    ${me.role === 'admin' ? `<label>Tech lead</label><select id="m-lead">${opts(leads, t.tech_lead, 'Choose tech lead…')}</select>` : ''}
+    ${me.role !== 'tech' ? `<label>Technician</label><select id="m-tech">${opts(me.role==='admin' ? techs.concat(leads) : techs, t.technician, 'Choose technician…')}</select>` : ''}
+    <label>Status</label><div class="status-options">${SET_STATUSES.map(s => `<button type="button" data-status="${s}" class="${s===t.status?'selected':''}">${s}</button>`).join('')}</div>
+    ${t.notes ? `<div class="notes-old">${esc(t.notes)}</div>` : ''}
+    <label>Add a note</label><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save update</button></div>
+    <div id="modal-msg"></div>`);
+  let status = '';
+  $('modal').querySelectorAll('[data-status]').forEach(b => b.onclick = () => {
+    $('modal').querySelectorAll('[data-status]').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected'); status = b.dataset.status;
+  });
+  $('save-btn').onclick = async () => {
+    $('save-btn').disabled = true; $('modal-msg').textContent = 'Saving…';
+    try{
+      const r = await call('app_update', { p_id: t.id, p_status: status,
+        p_technician: $('m-tech') ? $('m-tech').value : '', p_tech_lead: $('m-lead') ? $('m-lead').value : '',
+        p_note: $('m-note').value });
+      if (r.error) throw new Error(r.error);
+      closeModal(); loadTasks(false);
+    }catch(e){ $('save-btn').disabled = false; $('modal-msg').textContent = 'Not saved: ' + e.message; }
+  };
 }
 
-async function loadTasks(){
-  const list = document.getElementById('task-list');
-  list.innerHTML = '<div class="empty">Loading tasks…</div>';
-  const res = await api('tasks', { role: SESSION.role, name: SESSION.name });
-  TASKS = (res.tasks || []).map(normalizeTask);
-  // Default to the first tab that actually has tasks for this user, so a
-  // technician who only does breakdowns doesn't land on an empty POS tab.
-  const firstWithData = TAB_DEFS.find(t => TASKS.some(task => task.SubCategory === t.key));
-  CURRENT_TAB = (firstWithData || TAB_DEFS[0]).key;
-  renderTabs();
-  renderFilters();
-  renderTasks();
-  startTaskPolling();
-}
-
-function startTaskPolling(){
-  stopTaskPolling();
-  TASK_POLL_TIMER = setInterval(refreshTasksSilently, POLL_INTERVAL_MS);
-}
-
-function stopTaskPolling(){
-  if (TASK_POLL_TIMER){ clearInterval(TASK_POLL_TIMER); TASK_POLL_TIMER = null; }
-}
-
-/* Re-fetches the task list in the background and re-renders the current
-   tab/filter in place. Skipped while a task modal is open (so a poll
-   can't close it or overwrite the assign dropdown mid-edit — the next
-   poll after the modal closes will pick up any changes) and while the
-   tab is hidden, to keep this to one small request per interval. */
-async function refreshTasksSilently(){
-  if (!SESSION) return;
-  if (document.getElementById('app').style.display === 'none') return;
-  if (document.visibilityState !== 'visible') return;
-  if (document.getElementById('modal-bg').style.display === 'flex') return;
+/* ---------- dashboard ---------- */
+async function loadDashboard(){
+  const el = $('view-dash');
+  if (!el.innerHTML) el.innerHTML = '<div class="empty">Loading…</div>';
   try{
-    const res = await api('tasks', { role: SESSION.role, name: SESSION.name });
-    TASKS = (res.tasks || []).map(normalizeTask);
-    renderTabs();
-    renderTasks();
-  }catch(e){
-    // silent — the next poll will just retry
-  }
+    const d = await call('app_dashboard');
+    const order = ['Total Tasks','Completed','Closed','Pending','Unassigned','Need Workshop Attention','Need Further Attention','Assigned Today','Completed Today','Currently Open','Overdue (Open)'];
+    const tiles = o => '<div class="stat-grid">' + order.filter(k => k in o).map(k => [k, o[k]]).map(([k,v]) => `<div class="stat-tile"><div class="label">${k}</div><div class="value">${v}</div></div>`).join('') + '</div>';
+    const table = (title, head, kind, cells) => `<div class="dash-card"><div class="dash-section-title">${title}</div><div class="dash-table-wrap"><table class="dash-table">
+      <tr>${head.concat(['Total','Completed','Pending','% Complete','Overdue']).map(h => `<th>${h}</th>`).join('')}</tr>
+      ${d.groups.filter(g => g.kind === kind).map(g => `<tr>${cells(g).map(c => `<td>${esc(c)}</td>`).join('')}<td>${g.total}</td><td>${g.completed}</td><td>${g.pending}</td><td>${(100*g.completed/g.total).toFixed(1)}%</td><td>${g.overdue}</td></tr>`).join('')}
+      </table></div></div>`;
+    el.innerHTML = `<div class="dash-card"><div class="dash-section-title">Overall</div>${tiles(d.overall)}</div>
+      <div class="dash-card"><div class="dash-section-title">Today</div>${tiles(d.today)}</div>` +
+      table('By category', ['Category','Sub-category'], 'category', g => [g.a, g.b]) +
+      table('By tech lead', ['Tech lead'], 'lead', g => [g.a || '(none)']) +
+      table('By technician', ['Tech lead','Technician'], 'tech', g => [g.a || '(none)', g.b || '(unassigned)']);
+  }catch(e){ el.innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; }
 }
 
-/* Catch up immediately when the user switches back to this tab/app,
-   rather than waiting out the rest of the current interval. */
-document.addEventListener('visibilitychange', ()=>{
-  if (document.visibilityState !== 'visible') return;
-  if (SESSION && document.getElementById('app').style.display !== 'none') refreshTasksSilently();
-  if (DASH_PASSWORD_CACHE && document.getElementById('dashboard-view').style.display !== 'none') refreshDashboardSilently();
+/* ---------- people (office only) ---------- */
+let people = [];
+async function loadPeople(){
+  try{
+    people = await call('app_users');
+    $('people').innerHTML = '<div class="dash-table-wrap"><table class="dash-table"><tr><th>Name</th><th>Role</th><th>Tech lead</th><th>Active</th></tr>' +
+      people.map((p,i) => `<tr class="click" data-person="${i}"><td>${esc(p.name)}</td><td>${p.role}</td><td>${esc(p.lead_name)}</td><td>${p.active?'Yes':'No'}</td></tr>`).join('') + '</table></div>';
+  }catch(e){ $('people').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function editPerson(p){
+  const leads = names.filter(n => n.role === 'lead').map(n => n.name);
+  openModal(`<h2>${p ? esc(p.name) : 'Add person'}</h2>
+    ${p ? '' : '<label>Name</label><input type="text" id="u-name">'}
+    <label>Role</label><select id="u-role">${['tech','lead','admin'].map(r => `<option ${p&&p.role===r?'selected':''}>${r}</option>`).join('')}</select>
+    <label>Tech lead (technicians)</label><select id="u-lead">${opts(leads, p && p.lead_name, 'None')}</select>
+    <label>Locations covered (tech leads, separated by commas)</label><textarea id="u-loc" rows="4">${esc(p && p.locations)}</textarea>
+    <label>${p ? 'New PIN (leave empty to keep)' : 'PIN (4 to 8 digits)'}</label><input type="text" id="u-pin" inputmode="numeric" maxlength="8">
+    <label><input type="checkbox" id="u-active" ${!p || p.active ? 'checked' : ''}> Active</label>
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>`);
+  $('save-btn').onclick = async () => {
+    try{
+      const r = await call('app_save_user', { p_id: p ? p.id : null, p_name: p ? p.name : $('u-name').value, p_role: $('u-role').value,
+        p_lead: $('u-lead').value, p_locations: $('u-loc').value, p_pin: $('u-pin').value.trim(), p_active: $('u-active').checked });
+      if (r.error) throw new Error(r.error);
+      closeModal(); names = await rpc('app_names'); loadPeople();
+    }catch(e){ $('modal-msg').textContent = e.message; }
+  };
+}
+function changePin(){
+  openModal(`<h2>Change PIN</h2><label>Current PIN</label><input type="password" id="old-pin" inputmode="numeric">
+    <label>New PIN (4 to 8 digits)</label><input type="password" id="new-pin" inputmode="numeric" maxlength="8">
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>`);
+  $('save-btn').onclick = async () => {
+    try{
+      const r = await call('app_change_pin', { p_old: $('old-pin').value, p_new: $('new-pin').value });
+      if (r.error) throw new Error(r.error);
+      closeModal();
+    }catch(e){ $('modal-msg').textContent = e.message; }
+  };
+}
+
+/* ---------- events ---------- */
+$('login-btn').onclick = login;
+$('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
+$('logout-btn').onclick = () => { call('app_logout').catch(()=>{}); signOut(); };
+$('pin-btn').onclick = changePin;
+$('add-person').onclick = () => editPerson(null);
+$('more').onclick = () => loadTasks(true);
+let debounce;
+$('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() => { query = $('search').value.trim(); tasks = []; loadTasks(false); }, 350); };
+document.addEventListener('click', e => {
+  const q = s => e.target.closest(s);
+  let el;
+  if ((el = q('[data-view]'))) return show(el.dataset.view);
+  if ((el = q('[data-tab]'))){ tab = el.dataset.tab; filter = 'Open'; tasks = []; return loadTasks(false); }
+  if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
+  if ((el = q('[data-copy]'))){ navigator.clipboard.writeText(el.dataset.copy).then(() => el.textContent = 'Copied').catch(()=>{}); return; }
+  if ((el = q('[data-person]'))) return editPerson(people[el.dataset.person]);
+  if (q('[data-close]') || e.target.id === 'modal-bg') return closeModal();
+  if ((el = q('.task-card'))) openTask(tasks[el.dataset.i]);
 });
-
-/* Debounced so fast typing doesn't re-render the whole list on every
-   keystroke. 150ms is snappy enough to feel live while still coalescing
-   normal typing speed into one render. */
-function onSearchInput(){
-  const val = document.getElementById('search-input').value;
-  document.getElementById('search-clear').style.display = val ? '' : 'none';
-  clearTimeout(SEARCH_DEBOUNCE_TIMER);
-  SEARCH_DEBOUNCE_TIMER = setTimeout(()=>{
-    SEARCH_QUERY = val;
-    renderTasks();
-  }, 150);
+/* refresh once a minute, only while the first page is on screen */
+function refresh(){
+  if (!me || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
+  if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
+  if (view === 'dash') loadDashboard();
 }
+setInterval(refresh, 60000);
+document.addEventListener('visibilitychange', refresh);
 
-function clearSearch(){
-  clearTimeout(SEARCH_DEBOUNCE_TIMER);
-  SEARCH_QUERY = '';
-  const input = document.getElementById('search-input');
-  input.value = '';
-  document.getElementById('search-clear').style.display = 'none';
-  renderTasks();
-  input.focus();
-}
-
-/* Matches a task against a (already-lowercased) query across every
-   field a tech/lead is likely to remember a job by — merchant/customer
-   name, the ref number however it's labeled for that job type, TaskID,
-   location/address, who it's assigned to, machine type, serial, and
-   notes. Substring match, not exact, so "kandy" finds "Kandy Road" and
-   a partial TID/name still turns up results. */
-function taskMatchesSearch(t, q){
-  const haystacks = [
-    t.TaskID, t.MerchantName, t.RefNo, t.Location, t.Address,
-    t.TechLead, t.Technician, t.MachineType, t['Bank/Customer'],
-    t.Serial, t.TrackableSRID, t.Notes, t.SubCategory, t.Category
-  ];
-  return haystacks.some(v => String(v || '').toLowerCase().includes(q));
-}
-
-function renderTabs(){
-  const el = document.getElementById('cat-tabs');
-  el.innerHTML = '';
-  TAB_DEFS.forEach(tab=>{
-    const count = TASKS.filter(t=> t.SubCategory === tab.key).length;
-    const btn = document.createElement('button');
-    btn.innerHTML = `<span>${escapeHtml(tab.label)}</span><span class="count">${count}</span>`;
-    if (tab.key === CURRENT_TAB) btn.classList.add('active');
-    btn.onclick = ()=>{ CURRENT_TAB = tab.key; CURRENT_FILTER = 'All'; renderTabs(); renderFilters(); renderTasks(); };
-    el.appendChild(btn);
-  });
-}
-
-function renderFilters(){
-  const statuses = ['All','Unassigned','Pending','Need Workshop Attention','Need Further Attention','In Progress','Completed'];
-  const el = document.getElementById('filters');
-  el.innerHTML = '';
-  statuses.forEach(s=>{
-    const btn = document.createElement('button');
-    btn.textContent = s;
-    if (s === CURRENT_FILTER) btn.classList.add('active');
-    btn.onclick = ()=>{ CURRENT_FILTER = s; renderFilters(); renderTasks(); };
-    el.appendChild(btn);
-  });
-}
-
-function renderTasks(){
-  const list = document.getElementById('task-list');
-  const tabsEl = document.getElementById('cat-tabs');
-  const filtersEl = document.getElementById('filters');
-  const q = SEARCH_QUERY.trim().toLowerCase();
-  const searching = q.length > 0;
-
-  // Search takes over from the tab/status filters entirely (searching
-  // across every job the user can see), so hide those controls rather
-  // than leave them sitting there implying they still apply.
-  tabsEl.style.display = searching ? 'none' : '';
-  filtersEl.style.display = searching ? 'none' : '';
-
-  let filtered;
-  if (searching){
-    filtered = TASKS.filter(t=> taskMatchesSearch(t, q));
-  } else {
-    filtered = TASKS.filter(t=> t.SubCategory === CURRENT_TAB);
-    if (CURRENT_FILTER !== 'All') filtered = filtered.filter(t=> t.Status === CURRENT_FILTER);
-  }
-
-  if (filtered.length === 0){
-    list.innerHTML = searching
-      ? `<div class="empty">No jobs match "${escapeHtml(SEARCH_QUERY.trim())}".</div>`
-      : '<div class="empty">No tasks here. 🎉</div>';
-    return;
-  }
-
-  // Group by Location, then sort both the group names and the tasks
-  // within each group alphabetically. Blank/missing locations are
-  // grouped together under "No Location" and sorted to the end.
-  const groups = new Map();
-  filtered.forEach(t=>{
-    const loc = String(t.Location || '').trim() || 'No Location';
-    if (!groups.has(loc)) groups.set(loc, []);
-    groups.get(loc).push(t);
-  });
-  const sortedLocations = Array.from(groups.keys()).sort((a, b)=>{
-    if (a === 'No Location') return 1;
-    if (b === 'No Location') return -1;
-    return a.localeCompare(b);
-  });
-
-  list.innerHTML = '';
-  if (searching){
-    const banner = document.createElement('div');
-    banner.className = 'search-mode-banner';
-    banner.textContent = `${filtered.length} job${filtered.length === 1 ? '' : 's'} match "${SEARCH_QUERY.trim()}"`;
-    list.appendChild(banner);
-  }
-  sortedLocations.forEach(loc=>{
-    const tasksInLoc = groups.get(loc).slice().sort((a, b)=>
-      String(a.MerchantName || '').localeCompare(String(b.MerchantName || '')));
-
-    const groupEl = document.createElement('div');
-    groupEl.className = 'location-group';
-    groupEl.innerHTML = `<div class="location-title"><span>${escapeHtml(loc)}</span><span class="count">${tasksInLoc.length} job${tasksInLoc.length === 1 ? '' : 's'}</span></div>`;
-
-    tasksInLoc.forEach(t=>{
-      const card = document.createElement('div');
-      card.className = 'task-card';
-      const statusClass = 'status-' + String(t.Status).replace(/\s+/g,'');
-      const delay = (t.DelayDays !== '' && t.DelayDays !== null && t.Status !== 'Completed' && Number(t.DelayDays) > 3)
-        ? `<span class="delay-flag">${t.DelayDays}d overdue</span>` : `${t.DelayDays ?? 0}d`;
-      const ref = getTaskRef(t);
-      const refRow = ref.value
-        ? `<div class="ref-row">
-             <span class="ref-label">${escapeHtml(ref.label)}:</span>
-             <span class="ref-value">${escapeHtml(ref.value)}</span>
-             <button type="button" class="copy-btn" title="Copy ${escapeHtml(ref.label)}">${copyIconSvg()}</button>
-           </div>`
-        : '';
-      card.innerHTML = `
-        <div class="top">
-          <div>
-            <div class="merchant">${escapeHtml(t.MerchantName || '(no name)')}</div>
-            <div class="meta">${escapeHtml(t.SubCategory)} · ${escapeHtml(t.Location || '')}${t.MachineType ? ' · '+escapeHtml(t.MachineType) : ''}</div>
-          </div>
-          <span class="status-chip ${statusClass}">${escapeHtml(t.Status)}</span>
-        </div>
-        ${refRow}
-        <div class="bottom">
-          <span>${escapeHtml(t.TaskID)}${t.Technician ? ' · '+escapeHtml(t.Technician) : ''}</span>
-          <span>${delay}</span>
-        </div>`;
-      const copyBtn = card.querySelector('.copy-btn');
-      if (copyBtn){
-        copyBtn.onclick = (e)=>{
-          e.stopPropagation(); // don't open the modal when copying
-          copyRefToClipboard(copyBtn, ref.value);
-        };
-      }
-      card.onclick = ()=> openModal(t);
-      groupEl.appendChild(card);
-    });
-
-    list.appendChild(groupEl);
-  });
-}
-
-// Returns { label, value } for a task's primary reference number,
-// matching the same rules used in the modal:
-// - Service Agreement -> Sale Code (parsed from TaskID)
-// - Breakdown, Non-POS -> BR Code
-// - Breakdown, POS -> TID Number
-// - everything else (New Installation, Field Visit/Transfer) -> TID
-function getTaskRef(t){
-  if (t.SubCategory === 'Service Agreement'){
-    // Show the machine's Serial number on the card. Falls back to Sale
-    // Code (parsed from TaskID) for older rows synced before Serial
-    // was tracked, so the card never shows a blank value.
-    if (t.Serial) return { label: 'Serial', value: t.Serial };
-    const saleCode = String(t.TaskID || '').replace(/^SA-/, '');
-    return { label: 'Sale Code', value: saleCode || '' };
-  }
-  let label = 'TID';
-  if (t.SubCategory === 'Breakdown'){
-    label = t.Category === 'Non-POS' ? 'BR Code' : 'TID Number';
-  }
-  return { label, value: t.RefNo || '' };
-}
-
-function copyIconSvg(){
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-}
-
-function checkIconSvg(){
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-}
-
-async function copyRefToClipboard(btn, value){
-  try{
-    await navigator.clipboard.writeText(value);
-  }catch(e){
-    // Fallback for older/embedded webviews without clipboard API support
-    const ta = document.createElement('textarea');
-    ta.value = value;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try{ document.execCommand('copy'); }catch(err){}
-    document.body.removeChild(ta);
-  }
-  btn.classList.add('copied');
-  btn.innerHTML = checkIconSvg();
-  setTimeout(()=>{
-    btn.classList.remove('copied');
-    btn.innerHTML = copyIconSvg();
-  }, 1200);
-}
-
-function escapeHtml(str){
-  return String(str ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-function openModal(task){
-  ACTIVE_TASK = task;
-  document.getElementById('modal-title').textContent = task.MerchantName || task.TaskID;
-  document.getElementById('modal-addr').textContent = task.Address || '';
-  document.getElementById('modal-cat').textContent = task.Category + ' — ' + task.SubCategory;
-  document.getElementById('modal-machine').textContent = task.MachineType || '—';
-
-  const sridRow = document.getElementById('modal-srid-row');
-  if (task.TrackableSRID) {
-    document.getElementById('modal-srid').textContent = task.TrackableSRID;
-    sridRow.style.display = 'flex';
-  } else {
-    sridRow.style.display = 'none';
-  }
-
-  // Label the reference field by what it actually is for this task type:
-  // - New Installation (POS) -> TID
-  // - Breakdown under POS (from POS Input's "BD" rows) -> TID Number
-  // - Breakdown under Non-POS (from Breakdown Input tab) -> BR Code
-  // - Service Agreement -> Sale Code + SA No (SA tasks carry the sale code
-  //   in the TaskID itself, e.g. "SA-S-005213", since RefNo holds the SA
-  //   number instead)
-  const ref2Row = document.getElementById('modal-ref2-row');
-  if (task.SubCategory === 'Service Agreement'){
-    const saleCode = String(task.TaskID || '').replace(/^SA-/, '');
-    document.getElementById('modal-ref-label').textContent = 'Sale Code:';
-    document.getElementById('modal-ref').textContent = saleCode || '—';
-    document.getElementById('modal-ref2-label').textContent = 'SA No:';
-    document.getElementById('modal-ref2').textContent = task.RefNo || '—';
-    ref2Row.style.display = 'flex';
-  } else {
-    let refLabel = 'TID:';
-    if (task.SubCategory === 'Breakdown'){
-      refLabel = task.Category === 'Non-POS' ? 'BR Code:' : 'TID Number:';
-    }
-    document.getElementById('modal-ref-label').textContent = refLabel;
-    document.getElementById('modal-ref').textContent = task.RefNo || '—';
-    ref2Row.style.display = 'none';
-  }
-  document.getElementById('modal-lead').textContent = task.TechLead || '—';
-  document.getElementById('modal-tech').textContent = task.Technician || 'Unassigned';
-  document.getElementById('notes-input').value = '';
-  document.getElementById('modal-msg').textContent = '';
-
-  // Tech leads can allocate/reallocate a technician on any of their team's tasks.
-  const assignBlock = document.getElementById('assign-block');
-  if (SESSION.role === 'lead'){
-    assignBlock.style.display = 'block';
-    const sel = document.getElementById('assign-select');
-    // Leads can allocate a technician OR do the job themself — include
-    // the logged-in lead's own name (labeled "(Myself)") at the top of
-    // the list alongside the regular technician roster, so a lead
-    // working a job solo can still pick a real name here instead of
-    // leaving Technician blank (which would otherwise leave the task
-    // stuck showing "Unassigned" — Status is derived purely from
-    // whether Technician is filled, see mapPosRow/mapBreakdownRow/etc
-    // in Code.gs).
-    const options = [SESSION.name, ...TECH_NAMES.filter(n => n !== SESSION.name)];
-    sel.innerHTML = '<option value="">Choose technician…</option>' +
-      options.map(n=>`<option value="${n}" ${n===task.Technician?'selected':''}>${n===SESSION.name ? n + ' (Myself)' : n}</option>`).join('');
-  } else {
-    assignBlock.style.display = 'none';
-  }
-
-  const statusOptsEl = document.getElementById('status-options');
-  statusOptsEl.innerHTML = '';
-  // If this is an older task still sitting at 'In Progress' (no longer a
-  // pickable option), it just won't show any button pre-selected here —
-  // saving without touching Status leaves it exactly as-is (see saveTask).
-  ['Pending','Need Workshop Attention','Need Further Attention','Completed'].forEach(s=>{
-    const b = document.createElement('button');
-    b.textContent = s;
-    b.type = 'button';
-    if (s === task.Status) b.classList.add('selected');
-    b.onclick = ()=>{
-      document.querySelectorAll('#status-options button').forEach(x=>x.classList.remove('selected'));
-      b.classList.add('selected');
-    };
-    statusOptsEl.appendChild(b);
-  });
-
-  document.getElementById('modal-bg').style.display = 'flex';
-}
-
-function closeModal(){
-  document.getElementById('modal-bg').style.display = 'none';
-  ACTIVE_TASK = null;
-}
-
-async function saveTask(){
-  const selectedBtn = document.querySelector('#status-options button.selected');
-  // Only send a status if the lead actually clicked one of the status
-  // buttons this time. "Unassigned" has no button (it's automatic), so
-  // if we always fell back to ACTIVE_TASK.Status here, allocating a
-  // technician on an Unassigned task would send status:"Unassigned"
-  // right back to the server and block its own auto-promotion to
-  // "Pending" — that was the "Allocate technician" bug: the technician
-  // got saved, but the task stayed stuck showing "Unassigned".
-  const status = selectedBtn ? selectedBtn.textContent : undefined;
-  const notes = document.getElementById('notes-input').value.trim();
-  const msgEl = document.getElementById('modal-msg');
-  msgEl.style.color = 'var(--grey)';
-  msgEl.textContent = 'Saving…';
-
-  // Only send a technician if the lead actually picked one this time —
-  // this is folded into the single 'update' call below, so a save now
-  // costs one round trip instead of two.
-  const assignBlock = document.getElementById('assign-block');
-  let technician;
-  if (assignBlock.style.display !== 'none'){
-    const tech = document.getElementById('assign-select').value;
-    if (tech) technician = tech;
-  }
-
-  try{
-    const result = await api('', {}, 'POST', {
-      action: 'update', rowNum: ACTIVE_TASK.rowNum, sheet: ACTIVE_TASK.sheet, status, technician,
-      // No completedDate sent from here on purpose — the server stamps
-      // it with its own clock, in the spreadsheet's timezone. Sending
-      // the browser's UTC ISO string was getting written into the sheet
-      // as text and could show several hours (or a whole calendar day)
-      // off from the real local time.
-      notes: notes || undefined, actor: SESSION.name
-    });
-    msgEl.style.color = 'var(--green)';
-    msgEl.textContent = 'Saved.';
-
-    // Update the row in memory instead of re-fetching every task from the
-    // server. Keeps the list feeling instant after a save.
-    const t = TASKS.find(x => x.rowNum === ACTIVE_TASK.rowNum && x.sheet === ACTIVE_TASK.sheet);
-    if (t){
-      if (technician) t.Technician = technician;
-      if (status) {
-        t.Status = status;
-      } else if (technician && t.Status === 'Unassigned') {
-        // Mirror the backend's auto-promotion so the card doesn't sit
-        // showing "Unassigned" in the UI until the next poll.
-        t.Status = 'Pending';
-      }
-      if (t.Status === 'Completed') t.CompletedDate = new Date().toISOString();
-      // The backend moves a task between the Tasks sheet and the
-      // Completed Jobs archive whenever its status crosses the
-      // Completed boundary — keep rowNum/sheet in sync so a second
-      // edit in the same session still targets the right sheet/row.
-      if (result && result.moved){
-        t.rowNum = result.newRowNum;
-        t.sheet = result.newSheet;
-      }
-    }
-    setTimeout(()=>{ closeModal(); renderTasks(); }, 400);
-  }catch(e){
-    msgEl.style.color = '#B3261E';
-    msgEl.textContent = 'Could not save. Try again.';
-  }
-}
+loadNames().then(() => { me = store.get(); if (me) start(); });
 </script>
 </body>
 </html>
