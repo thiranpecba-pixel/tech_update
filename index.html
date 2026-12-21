@@ -245,6 +245,15 @@
   .count-line{font-size:12.5px; color:var(--grey); padding:4px 2px 10px;}
   input[type=password].pin{letter-spacing:4px;}
   table.dash-table tr.click{cursor:pointer;}
+  /* date filter */
+  .date-bar{display:flex; align-items:center; gap:8px; padding:10px 0 0;}
+  .date-bar label{display:inline; margin:0; font-size:11px; white-space:nowrap;}
+  .date-bar input[type=date]{flex:1; width:auto; min-width:0; padding:9px 10px; font-size:14.5px; border-radius:10px;}
+  .date-bar button{
+    flex:0 0 auto; border:1px solid var(--line); background:#fff; color:var(--navy-2);
+    padding:9px 13px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  .date-bar button:active{background:var(--grey-bg);}
   [hidden]{display:none !important;}
   #view-dash{max-width:1100px;}
 </style>
@@ -277,6 +286,11 @@
 
   <main id="view-jobs">
     <div class="search-bar"><input type="text" id="search" placeholder="Search merchant, TID, location, technician…" autocomplete="off" style="padding-left:12px"></div>
+    <div class="date-bar" id="date-bar" hidden>
+      <label for="date-pick">Search by date</label>
+      <input type="date" id="date-pick">
+      <button type="button" id="date-clear" hidden>Clear</button>
+    </div>
     <div class="tabs" id="tabs"></div>
     <div class="filters" id="filters"></div>
     <div class="count-line" id="count-line"></div>
@@ -310,7 +324,10 @@ const store = {
   get(){ try{ return JSON.parse(localStorage.getItem('tt-session')); }catch(e){ return null; } },
   set(v){ try{ v ? localStorage.setItem('tt-session', JSON.stringify(v)) : localStorage.removeItem('tt-session'); }catch(e){} }
 };
+const DATE_FILTER_ROLES = ['tech', 'lead', 'admin'];   // roles that get the date picker
 let me = null, names = [], view = 'jobs', tab = TABS[0][0], filter = 'Open', query = '', tasks = [], total = 0, seq = 0;
+let dateSel = '';                               // YYYY-MM-DD, empty = all dates
+const canFilterDates = () => !!me && DATE_FILTER_ROLES.includes(me.role);
 
 async function rpc(fn, args = {}){
   const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
@@ -346,17 +363,24 @@ async function login(){
 }
 function signOut(){
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
+  dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
+  $('view-dash').innerHTML = '';   // don't leave dashboard data on screen for the next person who logs in
   $('app').hidden = true; $('login-screen').hidden = false;
 }
 function start(){
   $('login-screen').hidden = true; $('app').hidden = false;
   $('who').textContent = me.name + ' · ' + {lead:'Tech Lead', tech:'Technician', admin:'Office'}[me.role];
-  document.querySelector('[data-view=dash]').hidden = me.role === 'tech';
+  // Dashboard and People are for the Office (admin) role only
+  document.querySelector('[data-view=dash]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=people]').hidden = me.role !== 'admin';
   filter = 'Open'; tab = TABS[0][0];
+  dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
+  $('date-bar').hidden = !canFilterDates();
   show('jobs', true);
 }
 function show(v, first){
+  // Guard: only admins can ever open the dashboard or people views
+  if ((v === 'dash' || v === 'people') && (!me || me.role !== 'admin')) v = 'jobs';
   view = v;
   ['jobs','dash','people'].forEach(x => $('view-' + x).hidden = x !== v);
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
@@ -370,7 +394,12 @@ async function loadTasks(append, pickTab){
   const mine = ++seq;
   if (!append && !tasks.length) $('list').innerHTML = '<div class="empty">Loading…</div>';
   try{
-    const r = await call('app_tasks', { p_tab: tab, p_status: filter, p_search: query, p_offset: append ? tasks.length : 0 });
+    const args = { p_tab: tab, p_status: filter, p_search: query, p_offset: append ? tasks.length : 0 };
+    if (canFilterDates() && dateSel){              // only sent when a date is picked, so the server call is unchanged otherwise
+      args.p_from = dateSel;
+      args.p_to = dateSel;
+    }
+    const r = await call('app_tasks', args);
     if (mine !== seq) return;                      // a newer request replaced this one
     if (pickTab && !r.counts[tab]){
       const t = TABS.find(x => r.counts[x[0]]);
@@ -393,7 +422,8 @@ function refOf(t){
   return ['TID', t.ref_no];
 }
 function renderList(){
-  $('count-line').textContent = total ? `Showing ${tasks.length} of ${total} job${total===1?'':'s'}` : '';
+  const range = (canFilterDates() && dateSel) ? ` · ${dateSel}` : '';
+  $('count-line').textContent = total ? `Showing ${tasks.length} of ${total} job${total===1?'':'s'}${range}` : '';
   let last = null, html = '';
   tasks.forEach((t, i) => {
     const loc = t.location || 'No Location';
@@ -454,8 +484,9 @@ function openTask(t){
   };
 }
 
-/* ---------- dashboard ---------- */
+/* ---------- dashboard (admin only) ---------- */
 async function loadDashboard(){
+  if (!me || me.role !== 'admin') return;
   const el = $('view-dash');
   if (!el.innerHTML) el.innerHTML = '<div class="empty">Loading…</div>';
   try{
@@ -535,11 +566,20 @@ document.addEventListener('click', e => {
   if (q('[data-close]') || e.target.id === 'modal-bg') return closeModal();
   if ((el = q('.task-card'))) openTask(tasks[el.dataset.i]);
 });
+/* ---------- date filter (techs and admins) ---------- */
+function setDate(d){
+  dateSel = d;
+  $('date-pick').value = d; $('date-clear').hidden = !d;
+  tasks = []; loadTasks(false);
+}
+$('date-pick').onchange = () => setDate($('date-pick').value);
+$('date-clear').onclick = () => setDate('');
+
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
   if (!me || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
-  if (view === 'dash') loadDashboard();
+  if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
 setInterval(refresh, 60000);
 document.addEventListener('visibilitychange', refresh);
