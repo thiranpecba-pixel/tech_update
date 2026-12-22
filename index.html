@@ -853,7 +853,7 @@ async function loadLog(append){
     if (mine !== logSeq) return;
     logRows = append ? logRows.concat(d.rows) : d.rows;
     const who = $('log-who').value;
-    $('log-who').innerHTML = '<option value="">Everyone</option>' + d.people.map(n => `<option>${esc(n)}</option>`).join('');
+    $('log-who').innerHTML = '<option value="">Everyone</option>' + [...new Set(names.map(n => n.name).concat(d.people))].sort((a,b) => a.localeCompare(b)).map(n => `<option>${esc(n)}</option>`).join('');
     $('log-who').value = who;
     $('log-summary').innerHTML = d.summary.length ? `<div class="dash-table-wrap"><table class="dash-table"><tr><th>Who</th><th>Assigned</th><th>Completed</th><th>Moved</th><th>Comments</th></tr>${d.summary.map(s =>
       `<tr><td>${esc(s.actor)}</td><td>${s.assigned}</td><td>${s.completed}</td><td>${s.moved}</td><td>${s.comments}</td></tr>`).join('')}</table></div>` : '';
