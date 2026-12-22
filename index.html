@@ -354,6 +354,7 @@
   .hint .other{color:var(--amber);}
   .chip.same{background:var(--green-bg); box-shadow:0 0 0 2px var(--green); animation:pop .3s;}
   .swap-open{margin:0 0 12px; background:#fff;}
+  .sw-find{margin-top:8px;}
   .picks{max-height:170px; overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:8px; margin-top:8px; padding:2px 10px;}
   label.pick{display:flex; align-items:center; gap:10px; margin:0; padding:9px 0; text-transform:none; letter-spacing:0; font-size:14px; font-weight:600; border-top:1px solid var(--line); cursor:pointer;}
   label.pick:first-child{border-top:none;}
@@ -982,6 +983,7 @@ function openSwap(){
   const leads = names.filter(n => n.role === 'lead').map(n => n.name);
   if (leads.length < 2){ toast('You need two tech leads to swap'); return; }
   const side = i => `<label>${i ? 'Second' : 'First'} tech lead</label><select id="sw-lead${i}">${leads.map((n,k) => `<option ${k===i?'selected':''}>${esc(n)}</option>`).join('')}</select>
+    <input type="text" class="sw-find" id="sw-find${i}" placeholder="Search location…" autocomplete="off">
     <div class="picks" id="sw-list${i}"></div>`;
   openModal(`<h2>Swap or move locations</h2><div class="addr">Tick on both sides to swap. Tick on one side to move to the other lead.</div>
     ${side(0)}${side(1)}
@@ -996,16 +998,29 @@ function openSwap(){
   };
   const fill = i => {
     const mine = locData.locations.filter(l => l.leads.includes(lead(i)));
-    $('sw-list' + i).innerHTML = mine.length ? `<label class="pick all"><input type="checkbox" data-all> Select all (${mine.length})</label>` +
+    $('sw-list' + i).innerHTML = mine.length ? `<label class="pick all"><input type="checkbox" data-all> <span>Select all (${mine.length})</span></label><div class="count-line none" hidden>No match.</div>` +
       mine.map(l => `<label class="pick"><input type="checkbox" data-sw="${esc(l.name)}"> ${esc(l.name)} <small>${l.open} open</small></label>`).join('')
       : '<div class="count-line">No locations.</div>';
   };
+  /* search hides rows but keeps their ticks; "Select all" covers only what is shown */
+  const shown = i => [...$('sw-list' + i).querySelectorAll('[data-sw]')].filter(x => !x.parentElement.hidden);
+  const find = i => {
+    const q = $('sw-find' + i).value.trim().toLowerCase(), list = $('sw-list' + i);
+    const boxes = [...list.querySelectorAll('[data-sw]')];
+    if (!boxes.length) return;
+    boxes.forEach(x => x.parentElement.hidden = !x.dataset.sw.toLowerCase().includes(q));
+    const vis = shown(i), all = list.querySelector('[data-all]'), n = ticked(i).length;
+    all.parentElement.hidden = !vis.length; list.querySelector('.none').hidden = !!vis.length;
+    all.checked = !!vis.length && vis.every(x => x.checked);
+    all.nextElementSibling.textContent = `Select all ${q ? 'found ' : ''}(${vis.length})` + (n ? ` · ${n} ticked` : '');
+  };
   [0,1].forEach(i => {
     fill(i);
-    $('sw-lead' + i).onchange = () => { fill(i); label(); };
+    $('sw-lead' + i).onchange = () => { $('sw-find' + i).value = ''; fill(i); label(); };
+    $('sw-find' + i).oninput = () => find(i);
     $('sw-list' + i).onchange = e => {
-      if (e.target.dataset.all !== undefined) $('sw-list' + i).querySelectorAll('[data-sw]').forEach(x => x.checked = e.target.checked);
-      label();
+      if (e.target.dataset.all !== undefined) shown(i).forEach(x => x.checked = e.target.checked);
+      find(i); label();
     };
   });
   $('save-btn').onclick = () => swapLocations(lead(0), ticked(0), lead(1), ticked(1), $('sw-move').checked);
