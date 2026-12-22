@@ -349,6 +349,10 @@
   .add-row input{flex:1; min-width:0;}
   .add-row button{border:none; background:var(--navy); color:#fff; border-radius:8px; padding:0 18px; font-weight:700; cursor:pointer;}
   .move-line{display:flex; align-items:center; gap:8px; text-transform:none; margin:0 0 12px; font-size:13px;}
+  .hint{font-size:12.5px; font-weight:600; margin-top:6px;}
+  .hint .have{color:var(--green);}
+  .hint .other{color:var(--amber);}
+  .chip.same{background:var(--green-bg); box-shadow:0 0 0 2px var(--green); animation:pop .3s;}
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -914,7 +918,7 @@ function renderByLead(){
     return `<div class="lead-card"><h3><span>${esc(lead)}</span><small>${mine.length} location${mine.length===1?'':'s'}</small></h3>
       <div class="chips">${mine.map(l => `<span class="chip">${esc(l.name)}<button type="button" data-unloc="${esc(l.name)}" data-lead="${esc(lead)}" aria-label="Remove ${esc(l.name)}">×</button></span>`).join('') || '<span class="count-line">No locations yet.</span>'}</div>
       <div class="add-row"><input type="text" list="loc-names" data-newloc="${esc(lead)}" placeholder="Add location…" autocomplete="off">
-        <button type="button" data-addloc="${esc(lead)}">Add</button></div></div>`;
+        <button type="button" data-addloc="${esc(lead)}">Add</button></div><div class="hint" aria-live="polite"></div></div>`;
   }).join('');
   $('loc-list').innerHTML = `<label class="move-line"><input type="checkbox" id="lead-move" ${locMove?'checked':''}> When adding, also move that location's open jobs</label>
     <datalist id="loc-names">${locData.locations.map(l => `<option value="${esc(l.name)}">`).join('')}</datalist>` + (cards || '<div class="empty">Nothing found.</div>');
@@ -930,20 +934,34 @@ async function changeLocations(list, lead, move, done){
   }catch(e){ toast('NOT saved: ' + e.message); $('loc-msg').textContent = 'Not saved: ' + e.message; return false; }
   finally{ locBusy = false; }
 }
+const splitNames = v => [...new Set(v.split(/[,;\/]+/).map(x => x.trim()).filter(Boolean))];
+/* under the box, while typing: who already has this location */
+function locHint(input){
+  const card = input.closest('.lead-card'), lead = input.dataset.newloc;
+  card.querySelectorAll('.chip.same').forEach(c => c.classList.remove('same'));
+  card.querySelector('.hint').innerHTML = splitNames(input.value).map(n => {
+    const l = findLoc(n);
+    if (!l || !l.leads.length) return '';
+    if (!l.leads.includes(lead)) return `<div class="other">${esc(l.name)} is already under ${esc(l.leads.join(' and '))}. Adding moves it here.</div>`;
+    card.querySelectorAll('[data-unloc]').forEach(b => { if (b.dataset.unloc === l.name) b.parentElement.classList.add('same'); });
+    return `<div class="have">✓ ${esc(l.name)} is already added to ${esc(lead)}.</div>`;
+  }).join('');
+}
 async function addLocations(lead){
   if (locBusy || !locData) return;
   const box = () => [...document.querySelectorAll('[data-newloc]')].find(x => x.dataset.newloc === lead);
-  const list = [...new Set(box().value.split(/[,;\/]+/).map(x => x.trim()).filter(Boolean)
-    .map(x => (findLoc(x) || { name: x }).name))]            // keep the spelling already in use
-    .filter(n => !((findLoc(n) || {}).leads || []).includes(lead));
-  if (!list.length){ toast('Type a location this lead does not have yet'); return; }
+  const typed = [...new Set(splitNames(box().value).map(x => (findLoc(x) || { name: x }).name))];   // keep the spelling already in use
+  const has = n => ((findLoc(n) || {}).leads || []).includes(lead);
+  const list = typed.filter(n => !has(n)), already = typed.filter(has);
+  if (!list.length){ toast(already.length ? `${lead} already has ${already.join(', ')}` : 'Type a location first'); return; }
   const taken = list.map(findLoc).filter(l => l && l.leads.length);
   const jobs = locMove ? list.map(findLoc).filter(Boolean)
     .reduce((n,l) => n + Object.entries(l.job_leads).filter(([k]) => k !== lead).reduce((a,[,c]) => a + c, 0), 0) : 0;
   if ((taken.length || jobs) && !confirm(`Add ${list.join(', ')} to ${lead}?` +
       taken.map(l => `\n${l.name} will be taken from ${l.leads.join(' and ')}.`).join('') +
       (jobs ? `\n${jobs} open job(s) will move too.` : ''))) return;
-  if (await changeLocations(list, lead, locMove, 'Added')) box()?.focus();   // ready for the next one
+  const done = 'Added ' + list.join(', ') + (already.length ? ` · already had ${already.join(', ')}` : '');
+  if (await changeLocations(list, lead, locMove, done)) box()?.focus();   // ready for the next one
 }
 async function removeLocation(name, lead){
   if (locBusy) return;
@@ -1005,6 +1023,7 @@ async function saveLocations(){
 $('loc-search').oninput = renderLocations;
 $('loc-city').onclick = assignByCity;
 $('loc-save').onclick = saveLocations;
+$('loc-list').oninput = e => { if (e.target.dataset.newloc) locHint(e.target); };
 $('loc-list').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.newloc) addLocations(e.target.dataset.newloc); };
 $('loc-list').onchange = e => {
   if (e.target.id === 'lead-move'){ locMove = e.target.checked; return; }
