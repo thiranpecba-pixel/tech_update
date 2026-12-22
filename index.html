@@ -288,6 +288,7 @@
   <p class="sub">POS &amp; Non-POS breakdown &amp; installation updates</p>
   <label for="login-name">Your name</label>
   <select id="login-name"></select>
+  <button class="primary" id="bio-btn" hidden>Log in with fingerprint / face</button>
   <label for="login-pin">PIN</label>
   <input type="password" id="login-pin" class="pin" inputmode="numeric" maxlength="8" autocomplete="current-password">
   <button class="primary" id="login-btn">Log in</button>
@@ -367,6 +368,7 @@
 
 <div id="modal-bg"><div id="modal"></div></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@13.3.0/dist/bundle/index.umd.min.js"></script>
 <script>
 /* ========= PASTE YOUR TWO SUPABASE VALUES HERE =========
    Supabase > Project Settings > Data API (URL) and API Keys (publishable key).
@@ -417,7 +419,7 @@ async function login(){
   try{
     const r = await rpc('app_login', { p_name: $('login-name').value, p_pin: $('login-pin').value });
     if (r.error) return showError(r.error);
-    me = r; store.set(me); $('login-pin').value = ''; start();
+    me = r; store.set(me); $('login-pin').value = ''; remember('tt-last', r.name); start(); offerBio();
   }catch(e){ showError(e.message); }
 }
 function signOut(){
@@ -461,6 +463,67 @@ function show(v, first){
     if (!$('log-from').value && !$('log-to').value) $('log-from').value = $('log-to').value = colomboDay();
     loadLog(false);
   }
+}
+
+/* ---------- fingerprint / face login (passkeys) ---------- */
+let bioReady = false;                 // does this phone have a usable sensor or screen lock?
+const recall = k => { try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
+const remember = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+const listed = (k, name) => (recall(k) || []).includes(name);
+const addTo = (k, name) => { if (!listed(k, name)) remember(k, (recall(k) || []).concat(name)); };
+const removeFrom = (k, name) => remember(k, (recall(k) || []).filter(n => n !== name));
+
+async function passkey(body){
+  const res = await fetch(SUPABASE_URL + '/functions/v1/passkey', {
+    method:'POST', headers:{ apikey: SUPABASE_KEY, 'Content-Type':'application/json' }, body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new Error('Fingerprint login is not available right now. Use your PIN.');
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+const bioMessage = e => e.name === 'NotAllowedError' ? 'Cancelled. Try again or use your PIN.' : e.message;
+const deviceName = () => (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Macintosh/) || ['Device'])[0];
+
+async function bioLogin(){
+  showError(''); $('bio-btn').disabled = true;
+  try{
+    const name = $('login-name').value;
+    const o = await passkey({ action:'login_options', name });
+    const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: o.options });
+    me = await passkey({ action:'login_verify', name, challengeId: o.challengeId, response });
+    store.set(me); addTo('tt-passkey', me.name); remember('tt-last', me.name); $('login-pin').value = ''; start();
+  }catch(e){ showError(bioMessage(e)); }
+  $('bio-btn').disabled = false;
+}
+async function bioSetup(){
+  const o = await passkey({ action:'register_options', token: me.token });
+  try{
+    const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: o.options });
+    await passkey({ action:'register_verify', token: me.token, challengeId: o.challengeId, response, device: deviceName() });
+  }catch(e){ if (e.name !== 'InvalidStateError') throw e; }   // InvalidStateError: this phone is already set up
+  addTo('tt-passkey', me.name);
+}
+function bioButton(id){
+  $(id).onclick = async () => {
+    $(id).disabled = true; $('modal-msg').textContent = 'Follow the message on your phone…';
+    try{ await bioSetup(); $('modal-msg').textContent = 'Done. Next time, use your fingerprint or face.'; $(id).hidden = true; }
+    catch(e){ $(id).disabled = false; $('modal-msg').textContent = bioMessage(e); }
+  };
+}
+/* ask once per person on each phone, right after a PIN login */
+function offerBio(){
+  if (!bioReady || listed('tt-passkey', me.name) || listed('tt-passkey-no', me.name)) return;
+  const name = me.name;
+  openModal(`<h2>Log in faster next time?</h2><div class="addr">Use this phone's fingerprint or face instead of the PIN. Say yes only on your own phone.</div>
+    <button class="primary" id="bio-yes">Yes, set up</button><button class="ghost" id="bio-no">Not now</button><div id="modal-msg"></div>`);
+  bioButton('bio-yes');
+  $('bio-no').onclick = () => { addTo('tt-passkey-no', name); closeModal(); };
+}
+async function initBio(){
+  try{ bioReady = SimpleWebAuthnBrowser.browserSupportsWebAuthn() && await SimpleWebAuthnBrowser.platformAuthenticatorIsAvailable(); }
+  catch(e){ bioReady = false; }       // library did not load: PIN login still works
+  $('bio-btn').hidden = !bioReady;
 }
 
 /* ---------- job list: 50 at a time ---------- */
@@ -617,12 +680,15 @@ function editPerson(p){
 function changePin(){
   openModal(`<h2>Change PIN</h2><label>Current PIN</label><input type="password" id="old-pin" inputmode="numeric">
     <label>New PIN (4 to 8 digits)</label><input type="password" id="new-pin" inputmode="numeric" maxlength="8">
-    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>`);
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div>
+    ${bioReady ? '<button class="ghost" id="bio-add">Set up fingerprint / face on this phone</button>' : ''}<div id="modal-msg"></div>`);
+  if (bioReady) bioButton('bio-add');
   $('save-btn').onclick = async () => {
     try{
       const r = await call('app_change_pin', { p_old: $('old-pin').value, p_new: $('new-pin').value });
       if (r.error) throw new Error(r.error);
-      closeModal();
+      removeFrom('tt-passkey', me.name); removeFrom('tt-passkey-no', me.name);   // a new PIN clears fingerprint logins
+      closeModal(); offerBio();
     }catch(e){ $('modal-msg').textContent = e.message; }
   };
 }
@@ -869,6 +935,7 @@ $('log-search').oninput = () => { clearTimeout(logWait); logWait = setTimeout(()
 
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
+$('bio-btn').onclick = bioLogin;
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
 $('logout-btn').onclick = () => { call('app_logout').catch(()=>{}); signOut(); };
 $('pin-btn').onclick = changePin;
@@ -908,7 +975,11 @@ function refresh(){
 setInterval(refresh, 60000);
 document.addEventListener('visibilitychange', refresh);
 
-loadNames().then(() => { me = store.get(); if (me) start(); });
+Promise.all([loadNames(), initBio()]).then(() => {
+  const last = recall('tt-last');
+  if (names.some(n => n.name === last)) $('login-name').value = last;
+  me = store.get(); if (me) start();
+});
 </script>
 </body>
 </html>
