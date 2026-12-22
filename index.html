@@ -707,7 +707,7 @@ $('loc-add').onclick = () => {
 
 /* ---------- backup, delete by month, restore (office only) ---------- */
 let bkBusy = false;
-const monthName = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month:'long', year:'numeric' });
+const monthName = m => m === '0000-00' ? 'No date' : new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month:'long', year:'numeric' });
 async function loadBackup(){
   if (bkBusy) return;
   try{
