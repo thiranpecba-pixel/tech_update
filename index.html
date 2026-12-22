@@ -320,6 +320,7 @@
     <input type="text" id="loc-search" placeholder="Search location or tech lead…" autocomplete="off">
     <div class="filters" id="loc-filters"></div>
     <div class="count-line" id="loc-count"></div>
+    <button class="primary" id="loc-city" style="margin:0 0 12px" hidden></button>
     <div id="loc-list"></div>
     <button class="ghost" id="loc-add" style="margin:0 0 12px">Add a location that is not listed</button>
     <div id="loc-msg"></div>
@@ -583,6 +584,40 @@ const LOC_FILTERS = {
   'Under two leads': l => l.leads.length > 1,
   'All': () => true
 };
+/* "YATAGAMPITIYA-WESTERN" takes the lead of "YATAGAMPITIYA": drop the part after the last "-" until a covered name is found */
+function cityMatch(l){
+  if (l.leads.length || /[,;\/]/.test(l.name)) return null;
+  let n = l.name.toLowerCase();
+  while (n.lastIndexOf('-') > 0){
+    n = n.slice(0, n.lastIndexOf('-')).trim();
+    const c = locData.locations.find(x => x.name.toLowerCase() === n && x.leads.length);
+    if (c) return c.leads.length === 1 ? { city: c.name, lead: c.leads[0] } : null;
+  }
+  return null;
+}
+// skip locations where an open job already has a different lead: those need a person to decide
+const cityList = () => locData.locations.map(l => ({ l, m: cityMatch(l) }))
+  .filter(x => x.m && Object.keys(x.l.job_leads).every(n => !n || n === x.m.lead));
+async function assignByCity(){
+  const found = cityList();
+  const lines = found.slice(0, 15).map(x => `${x.l.name} → ${x.m.lead}`).join('\n');
+  if (!confirm(`Assign ${found.length} location(s) by city name and move their open jobs?\n\n${lines}${found.length > 15 ? '\n…and ' + (found.length - 15) + ' more' : ''}`)) return;
+  $('loc-city').disabled = true; $('loc-msg').textContent = 'Saving…';
+  let done = 0, moved = 0, msg;
+  try{
+    for (const lead of new Set(found.map(x => x.m.lead))){
+      const list = found.filter(x => x.m.lead === lead).map(x => x.l.name);
+      for (let i = 0; i < list.length; i += 10){          // small batches stay inside the server time limit
+        const part = list.slice(i, i + 10);
+        const r = await call('app_set_locations', { p_locations: part, p_lead: lead, p_move: true });
+        done += part.length; moved += r.moved;
+      }
+    }
+    msg = `Saved. ${done} location(s) assigned, ${moved} open job(s) moved.`;
+  }catch(e){ msg = `Stopped after ${done} location(s): ${e.message}`; }
+  locPicked.clear(); await loadLocations();
+  $('loc-msg').textContent = msg; $('loc-city').disabled = false;
+}
 async function loadLocations(){
   try{
     locData = await call('app_locations');
@@ -602,12 +637,17 @@ function renderLocations(){
   const shown = all.filter(q ? l => (l.name + ' ' + l.leads.join(' ')).toLowerCase().includes(q) : LOC_FILTERS[locFilter]);
   $('loc-count').textContent = locData.no_location
     ? `${locData.no_location} open job(s) have a blank location. Fill those in on the Sheet.` : '';
+  const n = cityList().length;
+  $('loc-city').hidden = !n;
+  $('loc-city').textContent = `Assign ${n} location${n===1?'':'s'} by city name`;
   $('loc-list').innerHTML = shown.map(l => {
+    const m = cityMatch(l);
     const others = Object.entries(l.job_leads).filter(([n]) => !l.leads.includes(n)).map(([n,c]) => `${c} with ${n || 'no lead'}`);
     return `<label class="loc-row"><input type="checkbox" data-loc="${esc(l.name)}" ${locPicked.has(l.name)?'checked':''}>
       <div><div class="name">${esc(l.name)}</div>
       <div class="sub">${l.leads.length ? esc(l.leads.join(' and ')) : '<span class="warn">No tech lead</span>'} · ${l.open} open job${l.open===1?'':'s'}</div>
-      ${others.length ? `<div class="sub warn">${esc(others.join(', '))}</div>` : ''}</div></label>`;
+      ${others.length ? `<div class="sub warn">${esc(others.join(', '))}</div>` : ''}
+      ${m ? `<div class="sub">City match: ${esc(m.city)} → ${esc(m.lead)}</div>` : ''}</div></label>`;
   }).join('') || '<div class="empty">Nothing here.</div>';
   $('loc-bar').hidden = !locPicked.size;
   $('loc-save').textContent = `Assign ${locPicked.size} location${locPicked.size===1?'':'s'}`;
@@ -632,6 +672,7 @@ async function saveLocations(){
   $('loc-save').disabled = false;
 }
 $('loc-search').oninput = renderLocations;
+$('loc-city').onclick = assignByCity;
 $('loc-save').onclick = saveLocations;
 $('loc-list').onchange = e => {
   const n = e.target.dataset.loc;
