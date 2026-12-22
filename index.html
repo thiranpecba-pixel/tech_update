@@ -265,6 +265,11 @@
   #loc-bar{position:sticky; bottom:0; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 -4px 14px rgba(15,42,63,.08);}
   #loc-bar label{display:flex; align-items:center; gap:8px; margin:8px 0 0; text-transform:none;}
   #loc-bar button.primary{margin-top:10px;}
+  #bk-body td button{border:1px solid var(--line); background:#fff; color:var(--navy-2); border-radius:8px; padding:7px 11px; font-size:12.5px; font-weight:600; cursor:pointer; margin-left:6px;}
+  #bk-body td button.danger{color:var(--escalate);}
+  #bk-body button:disabled{opacity:.4;}
+  #bk-body table.dash-table td, #bk-body table.dash-table th{padding:8px; white-space:normal;}
+  #bk-body td button{margin:2px 0 2px 6px;}
   #loc-msg{font-size:12.5px; color:var(--navy-2); padding:8px 2px;}
 </style>
 </head>
@@ -290,6 +295,7 @@
       <button data-view="dash">Dashboard</button>
       <button data-view="people">People</button>
       <button data-view="locs">Locations</button>
+      <button data-view="backup">Backup</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
     </div>
@@ -329,6 +335,11 @@
       <label><input type="checkbox" id="loc-move" checked> Also move open jobs to this lead</label>
       <button class="primary" id="loc-save">Assign</button>
     </div>
+  </main>
+
+  <main id="view-backup" hidden>
+    <div id="bk-msg" class="count-line"></div>
+    <div id="bk-body"></div>
   </main>
 </div>
 
@@ -391,6 +402,7 @@ function signOut(){
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   locData = null; locPicked.clear(); $('loc-list').innerHTML = ''; $('loc-msg').textContent = ''; $('loc-search').value = '';
+  $('bk-body').innerHTML = ''; $('bk-msg').textContent = '';
   $('view-dash').innerHTML = '';   // don't leave dashboard data on screen for the next person who logs in
   $('app').hidden = true; $('login-screen').hidden = false;
 }
@@ -401,6 +413,7 @@ function start(){
   document.querySelector('[data-view=dash]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=people]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=locs]').hidden = me.role !== 'admin';
+  document.querySelector('[data-view=backup]').hidden = me.role !== 'admin';
   filter = 'Open'; tab = TABS[0][0];
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   $('date-bar').hidden = !canFilterDates();
@@ -408,14 +421,15 @@ function start(){
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
-  if ((v === 'dash' || v === 'people' || v === 'locs') && (!me || me.role !== 'admin')) v = 'jobs';
+  if ((v === 'dash' || v === 'people' || v === 'locs' || v === 'backup') && (!me || me.role !== 'admin')) v = 'jobs';
   view = v;
-  ['jobs','dash','people','locs'].forEach(x => $('view-' + x).hidden = x !== v);
+  ['jobs','dash','people','locs','backup'].forEach(x => $('view-' + x).hidden = x !== v);
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'jobs') loadTasks(false, first);
   if (v === 'dash') loadDashboard();
   if (v === 'people') loadPeople();
   if (v === 'locs') loadLocations();
+  if (v === 'backup') loadBackup();
 }
 
 /* ---------- job list: 50 at a time ---------- */
@@ -691,6 +705,71 @@ $('loc-add').onclick = () => {
   locPicked.add(l.name); $('loc-search').value = l.name; renderLocations();
 };
 
+/* ---------- backup, delete by month, restore (office only) ---------- */
+let bkBusy = false;
+const monthName = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month:'long', year:'numeric' });
+async function loadBackup(){
+  if (bkBusy) return;
+  try{
+    const d = await call('app_archive_summary');
+    const table = (title, hint, list, archived) => `<div class="dash-card"><div class="dash-section-title">${title}</div><div class="dash-hint">${hint}</div>
+      ${list.length ? `<div class="dash-table-wrap"><table class="dash-table"><tr><th>Month</th><th>Jobs</th><th></th></tr>${list.map(x =>
+        `<tr><td>${monthName(x.month)}</td><td>${x.n}</td><td style="text-align:right">
+          <button data-bk="download" data-month="${x.month}" data-arch="${archived?1:''}">Download</button>
+          ${archived ? `<button data-bk="restore" data-month="${x.month}" data-n="${x.n}">Restore</button>`
+            : `<button class="danger" data-bk="delete" data-month="${x.month}" data-n="${x.n}" ${x.month >= d.this_month ? 'disabled title="This month is still running"' : ''}>Delete</button>`}
+        </td></tr>`).join('')}</table></div>` : '<div class="empty" style="padding:14px">Nothing here.</div>'}</div>`;
+    $('bk-body').innerHTML =
+      table('Finished jobs by month', 'Delete removes a month from the app. A file is downloaded first, and you can restore it below.', d.live, false) +
+      table('Deleted jobs', 'Restore puts a month back into the app.', d.archived, true);
+  }catch(e){ $('bk-msg').textContent = 'Could not load: ' + e.message; }
+}
+async function downloadMonth(month, archived){
+  const rows = [];
+  for (let offset = 0; ; offset += 1000){
+    const page = await call('app_archive_rows', { p_month: month, p_archived: archived, p_offset: offset });
+    rows.push(...page);
+    $('bk-msg').textContent = `Preparing file… ${rows.length} jobs`;
+    if (page.length < 1000) break;
+  }
+  if (!rows.length) throw new Error('No jobs found for this month');
+  const head = Object.keys(rows[0]);
+  const cell = v => { let t = v == null ? '' : String(v); if (/^[=+@-]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; };
+  const csv = [head].concat(rows.map(r => head.map(h => r[h]))).map(r => r.map(cell).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type:'text/csv' }));
+  a.download = `jobs-${month}${archived ? '-deleted' : ''}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  return rows.length;
+}
+async function backupAction(b){
+  if (bkBusy) return;
+  const { bk: action, month, n } = b.dataset, label = monthName(month);
+  if (action === 'delete' && !confirm(`Delete ${n} finished jobs of ${label}?\n\nA file is downloaded first. You can restore them later.`)) return;
+  if (action === 'restore' && !confirm(`Restore ${n} jobs of ${label}?`)) return;
+  bkBusy = true; let done = 0, msg;
+  document.querySelectorAll('#bk-body button').forEach(x => x.disabled = true);
+  try{
+    if (action === 'download'){
+      msg = `Downloaded ${await downloadMonth(month, !!b.dataset.arch)} jobs.`;
+    } else if (action === 'delete'){
+      await downloadMonth(month, false);
+      for (let r; (r = await call('app_archive_month', { p_month: month })) > 0; ){
+        done += r; $('bk-msg').textContent = `Deleting… ${done}. Keep this page open.`;
+      }
+      msg = `Deleted ${done} jobs of ${label}.`;
+    } else {
+      let skip = 0, r;
+      do{
+        r = await call('app_restore_month', { p_month: month, p_skip: skip });
+        done += r.restored; skip += r.clashed; $('bk-msg').textContent = `Restoring… ${done}. Keep this page open.`;
+      } while (r.restored + r.clashed > 0);
+      msg = `Restored ${done} jobs of ${label}.` + (skip ? ` ${skip} were not restored because a newer job uses the same number.` : '');
+    }
+  }catch(e){ msg = `Stopped${done ? ' after ' + done + ' jobs' : ''}: ${e.message}`; }
+  bkBusy = false; await loadBackup(); $('bk-msg').textContent = msg;
+}
+
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
@@ -704,6 +783,7 @@ document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
   let el;
   if ((el = q('[data-view]'))) return show(el.dataset.view);
+  if ((el = q('[data-bk]'))) return backupAction(el);
   if ((el = q('[data-locfilter]'))){ locFilter = el.dataset.locfilter; $('loc-search').value = ''; return renderLocations(); }
   if ((el = q('[data-tab]'))){ tab = el.dataset.tab; filter = 'Open'; tasks = []; return loadTasks(false); }
   if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
