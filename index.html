@@ -724,6 +724,15 @@ async function loadBackup(){
       table('Deleted jobs', 'Restore puts a month back into the app and the input tabs.', d.archived, true);
   }catch(e){ $('bk-msg').textContent = 'Could not load: ' + e.message; }
 }
+/* readable columns first in backup files: TID, Sale Code, BR Code, then the merchant */
+function idColumns(j){
+  const ref = String(j.ref_no || '').replace(/\s*\[Manual\].*$/i, '');
+  const sa = j.sub_category === 'Service Agreement';
+  const br = j.category === 'Non-POS' && j.sub_category === 'Breakdown';
+  return Object.assign({ 'TID': j.category === 'POS' ? ref : '',
+    'Sale Code': sa ? String(j.task_code || '').replace(/^SA-/, '') : '',
+    'BR Code': br ? ref : '', merchant_name: j.merchant_name }, j);
+}
 async function downloadMonth(month, archived){
   const rows = [];
   for (let offset = 0; ; offset += 1000){
@@ -733,9 +742,9 @@ async function downloadMonth(month, archived){
     if (page.length < 1000) break;
   }
   if (!rows.length) throw new Error('No jobs found for this month');
-  const head = Object.keys(rows[0]);
+  const list = rows.map(idColumns), head = Object.keys(list[0]);
   const cell = v => { let t = v == null ? '' : String(v); if (/^[=+@-]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; };
-  const csv = [head].concat(rows.map(r => head.map(h => r[h]))).map(r => r.map(cell).join(',')).join('\r\n');
+  const csv = [head].concat(list.map(r => head.map(h => r[h]))).map(r => r.map(cell).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type:'text/csv' }));
   a.download = `jobs-${month}${archived ? '-deleted' : ''}.csv`;
