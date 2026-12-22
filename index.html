@@ -433,6 +433,7 @@ function signOut(){
   ['log-summary','log-list','log-count'].forEach(x => $(x).innerHTML = '');
   $('view-dash').innerHTML = '';   // don't leave dashboard data on screen for the next person who logs in
   $('app').hidden = true; $('login-screen').hidden = false;
+  ready = null; prepareBio();
 }
 function start(){
   $('login-screen').hidden = true; $('app').hidden = false;
@@ -485,16 +486,30 @@ async function passkey(body){
 const bioMessage = e => e.name === 'NotAllowedError' ? 'Cancelled. Try again or use your PIN.' : e.message;
 const deviceName = () => (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Macintosh/) || ['Device'])[0];
 
+/* ask the server for the fingerprint challenge early, so the sensor opens as soon as the button is tapped */
+let ready = null;
+function prepareBio(){
+  if (!bioReady || me) return;
+  const name = $('login-name').value;
+  if (ready && ready.name === name && Date.now() - ready.at < 240000) return ready.promise;   // server keeps it 5 minutes
+  const item = ready = { name, at: Date.now(), promise: passkey({ action:'login_options', name }) };
+  item.promise.catch(() => { if (ready === item) ready = null; });
+  return item.promise;
+}
 async function bioLogin(){
   showError(''); $('bio-btn').disabled = true;
   try{
     const name = $('login-name').value;
-    const o = await passkey({ action:'login_options', name });
+    const o = await prepareBio();
+    ready = null;                                  // each challenge works once
     const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: o.options });
+    $('bio-btn').textContent = 'Logging in…';
     me = await passkey({ action:'login_verify', name, challengeId: o.challengeId, response });
     store.set(me); addTo('tt-passkey', me.name); remember('tt-last', me.name); $('login-pin').value = ''; start();
   }catch(e){ showError(bioMessage(e)); }
+  $('bio-btn').textContent = 'Log in with fingerprint / face';
   $('bio-btn').disabled = false;
+  prepareBio();                                    // ready for another try
 }
 async function bioSetup(){
   const o = await passkey({ action:'register_options', token: me.token });
@@ -936,6 +951,8 @@ $('log-search').oninput = () => { clearTimeout(logWait); logWait = setTimeout(()
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
 $('bio-btn').onclick = bioLogin;
+$('login-name').onchange = () => { showError(''); prepareBio(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') prepareBio(); });
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
 $('logout-btn').onclick = () => { call('app_logout').catch(()=>{}); signOut(); };
 $('pin-btn').onclick = changePin;
@@ -978,7 +995,7 @@ document.addEventListener('visibilitychange', refresh);
 Promise.all([loadNames(), initBio()]).then(() => {
   const last = recall('tt-last');
   if (names.some(n => n.name === last)) $('login-name').value = last;
-  me = store.get(); if (me) start();
+  me = store.get(); if (me) start(); else prepareBio();
 });
 </script>
 </body>
