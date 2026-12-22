@@ -718,10 +718,10 @@ async function loadBackup(){
           <button data-bk="download" data-month="${x.month}" data-arch="${archived?1:''}">Download</button>
           ${archived ? `<button data-bk="restore" data-month="${x.month}" data-n="${x.n}">Restore</button>`
             : `<button class="danger" data-bk="delete" data-month="${x.month}" data-n="${x.n}" ${x.month >= d.this_month ? 'disabled title="This month is still running"' : ''}>Delete</button>`}
-        </td></tr>`).join('')}</table></div>` : '<div class="empty" style="padding:14px">Nothing here.</div>'}</div>`;
+        </td></tr>`).join('')}</table></div>` : `<div class="empty" style="padding:14px">${archived ? 'Nothing deleted yet. A Restore button appears here after you delete a month.' : 'No finished jobs.'}</div>`}</div>`;
     $('bk-body').innerHTML =
-      table('Finished jobs by month', 'Delete removes a month from the app. A file is downloaded first, and you can restore it below.', d.live, false) +
-      table('Deleted jobs', 'Restore puts a month back into the app.', d.archived, true);
+      table('Finished jobs by month', 'Delete removes a month from the app and its rows from the input tabs. A file is downloaded first, and you can restore it below.', d.live, false) +
+      table('Deleted jobs', 'Restore puts a month back into the app and the input tabs.', d.archived, true);
   }catch(e){ $('bk-msg').textContent = 'Could not load: ' + e.message; }
 }
 async function downloadMonth(month, archived){
@@ -745,7 +745,7 @@ async function downloadMonth(month, archived){
 async function backupAction(b){
   if (bkBusy) return;
   const { bk: action, month, n } = b.dataset, label = monthName(month);
-  if (action === 'delete' && !confirm(`Delete ${n} finished jobs of ${label}?\n\nA file is downloaded first. You can restore them later.`)) return;
+  if (action === 'delete' && !confirm(`Delete ${n} finished jobs of ${label}?\n\nA file is downloaded first. Their input tab rows are removed too. You can restore them later.`)) return;
   if (action === 'restore' && !confirm(`Restore ${n} jobs of ${label}?`)) return;
   bkBusy = true; let done = 0, msg;
   document.querySelectorAll('#bk-body button').forEach(x => x.disabled = true);
@@ -757,14 +757,14 @@ async function backupAction(b){
       for (let r; (r = await call('app_archive_month', { p_month: month })) > 0; ){
         done += r; $('bk-msg').textContent = `Deleting… ${done}. Keep this page open.`;
       }
-      msg = `Deleted ${done} jobs of ${label}.`;
+      msg = `Deleted ${done} jobs of ${label}. The input tabs update within about 5 minutes.`;
     } else {
       let skip = 0, r;
       do{
         r = await call('app_restore_month', { p_month: month, p_skip: skip });
         done += r.restored; skip += r.clashed; $('bk-msg').textContent = `Restoring… ${done}. Keep this page open.`;
       } while (r.restored + r.clashed > 0);
-      msg = `Restored ${done} jobs of ${label}.` + (skip ? ` ${skip} were not restored because a newer job uses the same number.` : '');
+      msg = `Restored ${done} jobs of ${label}. The input tabs update within about 5 minutes.` + (skip ? ` ${skip} were not restored because a newer job uses the same number.` : '');
     }
   }catch(e){ msg = `Stopped${done ? ' after ' + done + ' jobs' : ''}: ${e.message}`; }
   bkBusy = false; await loadBackup(); $('bk-msg').textContent = msg;
