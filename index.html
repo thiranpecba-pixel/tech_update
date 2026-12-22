@@ -256,6 +256,16 @@
   .date-bar button:active{background:var(--grey-bg);}
   [hidden]{display:none !important;}
   #view-dash{max-width:1100px;}
+  /* locations */
+  .loc-row{display:flex; align-items:center; gap:12px; background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:12px 14px; margin:0 0 8px; text-transform:none; letter-spacing:0; font-weight:400; cursor:pointer;}
+  .loc-row input{width:20px; height:20px; flex:0 0 auto;}
+  .loc-row .name{font-size:14.5px; font-weight:700; color:var(--ink);}
+  .loc-row .sub{font-size:12.5px; color:var(--grey); margin-top:2px;}
+  .loc-row .warn{color:var(--escalate); font-weight:600;}
+  #loc-bar{position:sticky; bottom:0; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 -4px 14px rgba(15,42,63,.08);}
+  #loc-bar label{display:flex; align-items:center; gap:8px; margin:8px 0 0; text-transform:none;}
+  #loc-bar button.primary{margin-top:10px;}
+  #loc-msg{font-size:12.5px; color:var(--navy-2); padding:8px 2px;}
 </style>
 </head>
 <body>
@@ -279,6 +289,7 @@
       <button data-view="jobs">Jobs</button>
       <button data-view="dash">Dashboard</button>
       <button data-view="people">People</button>
+      <button data-view="locs">Locations</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
     </div>
@@ -303,6 +314,20 @@
   <main id="view-people" hidden>
     <button class="primary" id="add-person" style="margin:0 0 14px">Add person</button>
     <div id="people"></div>
+  </main>
+
+  <main id="view-locs" hidden>
+    <input type="text" id="loc-search" placeholder="Search location or tech lead…" autocomplete="off">
+    <div class="filters" id="loc-filters"></div>
+    <div class="count-line" id="loc-count"></div>
+    <div id="loc-list"></div>
+    <button class="ghost" id="loc-add" style="margin:0 0 12px">Add a location that is not listed</button>
+    <div id="loc-msg"></div>
+    <div id="loc-bar" hidden>
+      <select id="loc-lead"></select>
+      <label><input type="checkbox" id="loc-move" checked> Also move open jobs to this lead</label>
+      <button class="primary" id="loc-save">Assign</button>
+    </div>
   </main>
 </div>
 
@@ -364,6 +389,7 @@ async function login(){
 function signOut(){
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
+  locData = null; locPicked.clear(); $('loc-list').innerHTML = ''; $('loc-msg').textContent = ''; $('loc-search').value = '';
   $('view-dash').innerHTML = '';   // don't leave dashboard data on screen for the next person who logs in
   $('app').hidden = true; $('login-screen').hidden = false;
 }
@@ -373,6 +399,7 @@ function start(){
   // Dashboard and People are for the Office (admin) role only
   document.querySelector('[data-view=dash]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=people]').hidden = me.role !== 'admin';
+  document.querySelector('[data-view=locs]').hidden = me.role !== 'admin';
   filter = 'Open'; tab = TABS[0][0];
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   $('date-bar').hidden = !canFilterDates();
@@ -380,13 +407,14 @@ function start(){
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
-  if ((v === 'dash' || v === 'people') && (!me || me.role !== 'admin')) v = 'jobs';
+  if ((v === 'dash' || v === 'people' || v === 'locs') && (!me || me.role !== 'admin')) v = 'jobs';
   view = v;
-  ['jobs','dash','people'].forEach(x => $('view-' + x).hidden = x !== v);
+  ['jobs','dash','people','locs'].forEach(x => $('view-' + x).hidden = x !== v);
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'jobs') loadTasks(false, first);
   if (v === 'dash') loadDashboard();
   if (v === 'people') loadPeople();
+  if (v === 'locs') loadLocations();
 }
 
 /* ---------- job list: 50 at a time ---------- */
@@ -546,6 +574,80 @@ function changePin(){
   };
 }
 
+/* ---------- locations (office only) ---------- */
+let locData = null, locFilter = 'No tech lead';
+const locPicked = new Set();
+const LOC_FILTERS = {
+  'No tech lead': l => !l.leads.length,
+  'Jobs with another lead': l => l.leads.length === 1 && Object.keys(l.job_leads).some(n => n !== l.leads[0]),
+  'Under two leads': l => l.leads.length > 1,
+  'All': () => true
+};
+async function loadLocations(){
+  try{
+    locData = await call('app_locations');
+    const lead = $('loc-lead').value;
+    $('loc-lead').innerHTML = '<option value="">Choose tech lead…</option>' +
+      names.filter(n => n.role === 'lead').map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join('') +
+      '<option value="__none">No tech lead (remove from lists)</option>';
+    $('loc-lead').value = lead;
+    renderLocations();
+  }catch(e){ $('loc-count').textContent = 'Could not load: ' + e.message; }
+}
+function renderLocations(){
+  if (!locData) return;
+  const all = locData.locations, q = $('loc-search').value.trim().toLowerCase();
+  $('loc-filters').innerHTML = Object.keys(LOC_FILTERS).map(f =>
+    `<button data-locfilter="${f}" class="${f===locFilter && !q?'active':''}">${f} (${all.filter(LOC_FILTERS[f]).length})</button>`).join('');
+  const shown = all.filter(q ? l => (l.name + ' ' + l.leads.join(' ')).toLowerCase().includes(q) : LOC_FILTERS[locFilter]);
+  $('loc-count').textContent = locData.no_location
+    ? `${locData.no_location} open job(s) have a blank location. Fill those in on the Sheet.` : '';
+  $('loc-list').innerHTML = shown.map(l => {
+    const others = Object.entries(l.job_leads).filter(([n]) => !l.leads.includes(n)).map(([n,c]) => `${c} with ${n || 'no lead'}`);
+    return `<label class="loc-row"><input type="checkbox" data-loc="${esc(l.name)}" ${locPicked.has(l.name)?'checked':''}>
+      <div><div class="name">${esc(l.name)}</div>
+      <div class="sub">${l.leads.length ? esc(l.leads.join(' and ')) : '<span class="warn">No tech lead</span>'} · ${l.open} open job${l.open===1?'':'s'}</div>
+      ${others.length ? `<div class="sub warn">${esc(others.join(', '))}</div>` : ''}</div></label>`;
+  }).join('') || '<div class="empty">Nothing here.</div>';
+  $('loc-bar').hidden = !locPicked.size;
+  $('loc-save').textContent = `Assign ${locPicked.size} location${locPicked.size===1?'':'s'}`;
+}
+async function saveLocations(){
+  const choice = $('loc-lead').value;
+  if (!choice){ $('loc-msg').textContent = 'Choose a tech lead first.'; return; }
+  const lead = choice === '__none' ? '' : choice, move = !!lead && $('loc-move').checked;
+  const picked = [...locPicked];
+  const jobs = locData.locations.filter(l => locPicked.has(l.name))
+    .reduce((n,l) => n + Object.entries(l.job_leads).filter(([k]) => k !== lead).reduce((a,[,c]) => a + c, 0), 0);
+  if (!confirm(`${lead ? 'Assign' : 'Remove the lead from'} ${picked.length} location(s)${lead ? ' to ' + lead : ''}?` +
+      (move && jobs ? `\n${jobs} open job(s) will move too.` : ''))) return;
+  $('loc-save').disabled = true; $('loc-msg').textContent = 'Saving…';
+  try{
+    const r = await call('app_set_locations', { p_locations: picked, p_lead: lead, p_move: move });
+    locPicked.clear();
+    await loadLocations();
+    $('loc-msg').textContent = `Saved. ${r.moved} open job(s) moved.` +
+      (lead && r.skipped.length ? ` Not added to the lead's list (name has , ; or /): ${r.skipped.join(' | ')}. Fix the spelling on the Sheet.` : '');
+  }catch(e){ $('loc-msg').textContent = 'Not saved: ' + e.message; }
+  $('loc-save').disabled = false;
+}
+$('loc-search').oninput = renderLocations;
+$('loc-save').onclick = saveLocations;
+$('loc-list').onchange = e => {
+  const n = e.target.dataset.loc;
+  if (n === undefined) return;
+  e.target.checked ? locPicked.add(n) : locPicked.delete(n);
+  renderLocations();
+};
+$('loc-add').onclick = () => {
+  const n = (prompt('Location name, spelled as it is on the Sheet') || '').trim();
+  if (!n || !locData) return;
+  if (/[,;\/]/.test(n)){ $('loc-msg').textContent = 'A location name cannot contain , ; or /'; return; }
+  let l = locData.locations.find(x => x.name.toLowerCase() === n.toLowerCase());
+  if (!l){ l = { name: n, leads: [], open: 0, job_leads: {} }; locData.locations.push(l); }
+  locPicked.add(l.name); $('loc-search').value = l.name; renderLocations();
+};
+
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
@@ -559,6 +661,7 @@ document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
   let el;
   if ((el = q('[data-view]'))) return show(el.dataset.view);
+  if ((el = q('[data-locfilter]'))){ locFilter = el.dataset.locfilter; $('loc-search').value = ''; return renderLocations(); }
   if ((el = q('[data-tab]'))){ tab = el.dataset.tab; filter = 'Open'; tasks = []; return loadTasks(false); }
   if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
   if ((el = q('[data-copy]'))){ navigator.clipboard.writeText(el.dataset.copy).then(() => el.textContent = 'Copied').catch(()=>{}); return; }
