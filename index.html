@@ -584,12 +584,13 @@ const LOC_FILTERS = {
   'Under two leads': l => l.leads.length > 1,
   'All': () => true
 };
-/* "YATAGAMPITIYA-WESTERN" takes the lead of "YATAGAMPITIYA": drop the part after the last "-" until a covered name is found */
+/* "X-WESTERN" -> "X" and "X 06" -> "X": removes one ending, or returns '' if there is none */
+const shorter = n => { const s = n.replace(/(\s*-[^-]*|\s+\d+)$/, '').trim(); return s === n ? '' : s; };
+/* drop endings one at a time until a location with a lead is found */
 function cityMatch(l){
   if (l.leads.length || /[,;\/]/.test(l.name)) return null;
   let n = l.name.toLowerCase();
-  while (n.lastIndexOf('-') > 0){
-    n = n.slice(0, n.lastIndexOf('-')).trim();
+  while ((n = shorter(n))){
     const c = locData.locations.find(x => x.name.toLowerCase() === n && x.leads.length);
     if (c) return c.leads.length === 1 ? { city: c.name, lead: c.leads[0] } : null;
   }
@@ -611,6 +612,7 @@ async function assignByCity(){
         const part = list.slice(i, i + 10);
         const r = await call('app_set_locations', { p_locations: part, p_lead: lead, p_move: true });
         done += part.length; moved += r.moved;
+        $('loc-msg').textContent = `Saving… ${done} of ${found.length}. Keep this page open.`;
       }
     }
     msg = `Saved. ${done} location(s) assigned, ${moved} open job(s) moved.`;
