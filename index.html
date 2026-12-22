@@ -336,6 +336,8 @@
     #app.solo main{padding-bottom:40px;}
     #app.solo ~ #toast{bottom:24px;}
   }
+  #modal{overscroll-behavior:contain; max-height:88dvh;}
+  #m-log{height:170px; overflow-y:auto; overscroll-behavior:contain;}   /* fixed, so the window does not jump when history arrives */
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -693,8 +695,14 @@ async function quickDone(btn){
 }
 
 /* ---------- update a job ---------- */
-function openModal(html){ $('modal').innerHTML = html; $('modal-bg').style.display = 'flex'; }
-function closeModal(){ $('modal-bg').style.display = 'none'; }
+function openModal(html){
+  $('modal').innerHTML = html; $('modal-bg').style.display = 'flex';
+  $('modal').scrollTop = 0;                        // always start at the top
+  document.body.style.overflow = 'hidden';         // the list behind must not scroll
+}
+function closeModal(){ $('modal-bg').style.display = 'none'; document.body.style.overflow = ''; }
+let pressedOutside = false;                        // a scroll or text drag that ends outside must not close it
+document.addEventListener('pointerdown', e => pressedOutside = e.target.id === 'modal-bg');
 const opts = (list, sel, blank) => `<option value="">${blank}</option>` +
   list.map(n => `<option value="${esc(n)}" ${n===sel?'selected':''}>${esc(n)}</option>`).join('');
 const row = (k, v) => v ? `<div class="field-row"><span>${k}:</span><span>${esc(v)}</span></div>` : '';
@@ -1071,7 +1079,7 @@ document.addEventListener('click', e => {
   if ((el = q('[data-copy]'))){ navigator.clipboard.writeText(el.dataset.copy).then(() => el.textContent = 'Copied').catch(()=>{}); return; }
   if ((el = q('[data-done]'))) return quickDone(el);
   if ((el = q('[data-person]'))) return editPerson(people[el.dataset.person]);
-  if (q('[data-close]') || e.target.id === 'modal-bg') return closeModal();
+  if (q('[data-close]') || (e.target.id === 'modal-bg' && pressedOutside)) return closeModal();
   if ((el = q('.task-card'))) openTask(tasks[el.dataset.i]);
 });
 /* ---------- date filter (techs and admins) ---------- */
