@@ -271,6 +271,13 @@
   #bk-body table.dash-table td, #bk-body table.dash-table th{padding:8px; white-space:normal;}
   #bk-body td button{margin:2px 0 2px 6px;}
   #loc-msg{font-size:12.5px; color:var(--navy-2); padding:8px 2px;}
+  /* activity log */
+  #view-log .date-bar{padding:0 0 10px;}
+  #view-log select{margin-bottom:10px;}
+  .log-row{background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; margin-bottom:8px; font-size:13px; overflow-wrap:anywhere;}
+  .log-row .when{font-size:11.5px; color:var(--grey); margin-bottom:3px;}
+  .log-row .job{font-size:12px; color:var(--navy-2); margin-top:3px;}
+  .log-row .note{white-space:pre-wrap;}
 </style>
 </head>
 <body>
@@ -296,6 +303,7 @@
       <button data-view="people">People</button>
       <button data-view="locs">Locations</button>
       <button data-view="backup">Backup</button>
+      <button data-view="log">Log</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
     </div>
@@ -340,6 +348,20 @@
   <main id="view-backup" hidden>
     <div id="bk-msg" class="count-line"></div>
     <div id="bk-body"></div>
+  </main>
+
+  <main id="view-log" hidden>
+    <div class="date-bar">
+      <label for="log-from">From</label><input type="date" id="log-from">
+      <label for="log-to">To</label><input type="date" id="log-to">
+    </div>
+    <select id="log-who"><option value="">Everyone</option></select>
+    <input type="text" id="log-search" placeholder="Search job code, merchant, note…" autocomplete="off">
+    <div class="filters" id="log-types"></div>
+    <div id="log-summary"></div>
+    <div class="count-line" id="log-count"></div>
+    <div id="log-list"></div>
+    <button class="ghost more" id="log-more" hidden>Load more</button>
   </main>
 </div>
 
@@ -403,6 +425,10 @@ function signOut(){
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   locData = null; locPicked.clear(); $('loc-list').innerHTML = ''; $('loc-msg').textContent = ''; $('loc-search').value = '';
   $('bk-body').innerHTML = ''; $('bk-msg').textContent = '';
+  logRows = []; logType = ''; logSeq++;
+  ['log-from','log-to','log-search'].forEach(x => $(x).value = '');
+  $('log-who').innerHTML = '<option value="">Everyone</option>';
+  ['log-summary','log-list','log-count'].forEach(x => $(x).innerHTML = '');
   $('view-dash').innerHTML = '';   // don't leave dashboard data on screen for the next person who logs in
   $('app').hidden = true; $('login-screen').hidden = false;
 }
@@ -414,6 +440,7 @@ function start(){
   document.querySelector('[data-view=people]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=locs]').hidden = me.role !== 'admin';
   document.querySelector('[data-view=backup]').hidden = me.role !== 'admin';
+  document.querySelector('[data-view=log]').hidden = me.role !== 'admin';
   filter = 'Open'; tab = TABS[0][0];
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   $('date-bar').hidden = !canFilterDates();
@@ -421,15 +448,19 @@ function start(){
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
-  if ((v === 'dash' || v === 'people' || v === 'locs' || v === 'backup') && (!me || me.role !== 'admin')) v = 'jobs';
+  if ((v === 'dash' || v === 'people' || v === 'locs' || v === 'backup' || v === 'log') && (!me || me.role !== 'admin')) v = 'jobs';
   view = v;
-  ['jobs','dash','people','locs','backup'].forEach(x => $('view-' + x).hidden = x !== v);
+  ['jobs','dash','people','locs','backup','log'].forEach(x => $('view-' + x).hidden = x !== v);
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   if (v === 'jobs') loadTasks(false, first);
   if (v === 'dash') loadDashboard();
   if (v === 'people') loadPeople();
   if (v === 'locs') loadLocations();
   if (v === 'backup') loadBackup();
+  if (v === 'log'){
+    if (!$('log-from').value && !$('log-to').value) $('log-from').value = $('log-to').value = colomboDay();
+    loadLog(false);
+  }
 }
 
 /* ---------- job list: 50 at a time ---------- */
@@ -509,7 +540,14 @@ function openTask(t){
     ${t.notes ? `<div class="notes-old">${esc(t.notes)}</div>` : ''}
     <label>Add a note</label><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
     <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save update</button></div>
-    <div id="modal-msg"></div>`);
+    <div id="modal-msg"></div>
+    ${me.role === 'admin' ? '<label>History</label><div id="m-log" class="count-line">Loading…</div>' : ''}`);
+  if (me.role === 'admin'){
+    const box = $('m-log');                          // stays tied to this job if another is opened
+    call('app_job_log', { p_id: String(t.id) })
+      .then(list => box.innerHTML = list.map(x => logCard(x, false)).join('') || 'Nothing recorded yet.')
+      .catch(e => box.textContent = 'Could not load: ' + e.message);
+  }
   let status = '';
   $('modal').querySelectorAll('[data-status]').forEach(b => b.onclick = () => {
     $('modal').querySelectorAll('[data-status]').forEach(x => x.classList.remove('selected'));
@@ -779,6 +817,56 @@ async function backupAction(b){
   bkBusy = false; await loadBackup(); $('bk-msg').textContent = msg;
 }
 
+/* ---------- activity log (office only) ---------- */
+const LOG_TYPES = [['','All'],['Assignments','Assignments'],['Completed','Completed'],['Status','Status changes'],['Comments','Comments'],['Other','Added, deleted, people']];
+let logRows = [], logType = '', logSeq = 0;
+const colomboDay = () => new Date().toLocaleDateString('en-CA', { timeZone:'Asia/Colombo' });
+const logTime = s => new Date(s).toLocaleString('en-GB', { timeZone:'Asia/Colombo', day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+function logText(x){
+  const o = esc(x.old_value || '—'), n = esc(x.new_value || '—');
+  if (x.action === 'Comment') return `commented: <span class="note">${n}</span>`;
+  if (x.action === 'Assigned') return `assigned to <b>${n}</b>`;
+  if (x.action === 'Reassigned') return `reassigned: ${o} → <b>${n}</b>`;
+  if (x.action === 'Unassigned') return `unassigned ${o}`;
+  if (x.action === 'Tech lead') return `changed tech lead: ${o} → <b>${n}</b>`;
+  if (x.action === 'Completed') return `<b>completed</b> (was ${o})`;
+  if (x.action === 'Status' || x.action === 'Reopened') return `${x.action === 'Reopened' ? 'reopened' : 'moved'}: ${o} → <b>${n}</b>`;
+  if (x.action === 'Added') return `added the job${x.new_value ? ' (' + n + ')' : ''}`;
+  if (x.action === 'Deleted') return 'deleted the job';
+  if (x.action === 'Restored') return 'restored the job';
+  if (x.action === 'Removed') return 'removed the job (row gone from the Sheet)';
+  if (x.action === 'Returned') return 'put the job back';
+  if (x.action === 'Person added') return `added ${esc(x.title)} (${n})`;
+  if (x.action === 'PIN changed') return `changed the PIN of ${esc(x.title)}`;
+  return `changed ${esc(x.title)}: ${o} → <b>${n}</b>`;
+}
+const logCard = (x, showJob) => `<div class="log-row"><div class="when">${logTime(x.at)}</div>
+  <div><b>${esc(x.actor)}</b> ${logText(x)}</div>
+  ${showJob && x.job_id ? `<div class="job">${esc(x.task_code)} · ${esc(x.title)}</div>` : ''}</div>`;
+const logArgs = offset => ({ p_from: $('log-from').value || null, p_to: $('log-to').value || null,
+  p_who: $('log-who').value, p_type: logType, p_search: $('log-search').value.trim(), p_offset: offset });
+async function loadLog(append){
+  const mine = ++logSeq;
+  $('log-types').innerHTML = LOG_TYPES.map(([k,l]) => `<button data-logtype="${k}" class="${k===logType?'active':''}">${l}</button>`).join('');
+  try{
+    const d = await call('app_log', logArgs(append ? logRows.length : 0));
+    if (mine !== logSeq) return;
+    logRows = append ? logRows.concat(d.rows) : d.rows;
+    const who = $('log-who').value;
+    $('log-who').innerHTML = '<option value="">Everyone</option>' + d.people.map(n => `<option>${esc(n)}</option>`).join('');
+    $('log-who').value = who;
+    $('log-summary').innerHTML = d.summary.length ? `<div class="dash-table-wrap"><table class="dash-table"><tr><th>Who</th><th>Assigned</th><th>Completed</th><th>Moved</th><th>Comments</th></tr>${d.summary.map(s =>
+      `<tr><td>${esc(s.actor)}</td><td>${s.assigned}</td><td>${s.completed}</td><td>${s.moved}</td><td>${s.comments}</td></tr>`).join('')}</table></div>` : '';
+    $('log-count').textContent = `Showing ${logRows.length} of ${d.total}`;
+    $('log-list').innerHTML = logRows.map(x => logCard(x, true)).join('') || '<div class="empty">No activity here.</div>';
+    $('log-more').hidden = logRows.length >= d.total;
+  }catch(e){ if (me && mine === logSeq) $('log-count').textContent = 'Could not load: ' + e.message; }
+}
+$('log-from').onchange = $('log-to').onchange = $('log-who').onchange = () => loadLog(false);
+$('log-more').onclick = () => loadLog(true);
+let logWait;
+$('log-search').oninput = () => { clearTimeout(logWait); logWait = setTimeout(() => loadLog(false), 350); };
+
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
@@ -793,6 +881,7 @@ document.addEventListener('click', e => {
   let el;
   if ((el = q('[data-view]'))) return show(el.dataset.view);
   if ((el = q('[data-bk]'))) return backupAction(el);
+  if ((el = q('[data-logtype]'))){ logType = el.dataset.logtype; return loadLog(false); }
   if ((el = q('[data-locfilter]'))){ locFilter = el.dataset.locfilter; $('loc-search').value = ''; return renderLocations(); }
   if ((el = q('[data-tab]'))){ tab = el.dataset.tab; filter = 'Open'; tasks = []; return loadTasks(false); }
   if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
