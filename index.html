@@ -338,6 +338,17 @@
   }
   #modal{overscroll-behavior:contain; max-height:88dvh;}
   #m-log{height:170px; overflow-y:auto; overscroll-behavior:contain;}   /* fixed, so the window does not jump when history arrives */
+  /* locations by tech lead */
+  .lead-card{background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;}
+  .lead-card h3{margin:0 0 10px; font-size:15px; color:var(--navy); display:flex; justify-content:space-between; gap:8px;}
+  .lead-card h3 small{color:var(--grey); font-weight:600;}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;}
+  .chip{display:inline-flex; align-items:center; gap:4px; background:var(--grey-bg); border-radius:20px; padding:3px 4px 3px 13px; font-size:13.5px; font-weight:600;}
+  .chip button{border:none; background:#fff; color:var(--escalate); width:28px; height:28px; border-radius:50%; font-size:17px; line-height:1; cursor:pointer;}
+  .add-row{display:flex; gap:8px;}
+  .add-row input{flex:1; min-width:0;}
+  .add-row button{border:none; background:var(--navy); color:#fff; border-radius:8px; padding:0 18px; font-weight:700; cursor:pointer;}
+  .move-line{display:flex; align-items:center; gap:8px; text-transform:none; margin:0 0 12px; font-size:13px;}
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -398,6 +409,7 @@
   </main>
 
   <main id="view-locs" hidden>
+    <div class="filters" id="loc-mode"></div>
     <input type="text" id="loc-search" placeholder="Search location or tech lead…" autocomplete="off">
     <div class="filters" id="loc-filters"></div>
     <div class="count-line" id="loc-count"></div>
@@ -676,6 +688,34 @@ function renderList(fresh){
   $('more').hidden = tasks.length >= total;
 }
 
+/* show the change at once, save it in the background */
+let saving = 0;
+async function saveJob(t, args, note){
+  const before = Object.assign({}, t);
+  saving++; seq++;                                   // ignore any list request already on its way
+  if (args.p_status) t.status = args.p_status;
+  if (args.p_technician) t.technician = args.p_technician;
+  if (args.p_tech_lead) t.tech_lead = args.p_tech_lead;
+  if (!query && filter === 'Open' && ['Completed','Closed'].includes(t.status)){
+    const i = tasks.indexOf(t);
+    if (i >= 0){ tasks.splice(i, 1); total--; }
+  }
+  renderList(); toast('Saving…');
+  try{
+    const r = await call('app_update', args);
+    if (r.error) throw new Error(r.error);
+    toast('✓ Saved: ' + (before.merchant_name || before.task_code));
+  }catch(e){
+    if (me){
+      toast('NOT saved: ' + (before.merchant_name || before.task_code) + '. ' + e.message);
+      if (note && $('modal-bg').style.display !== 'flex'){   // give the typed note back
+        openTask(before); $('m-note').value = note; $('modal-msg').textContent = 'Not saved: ' + e.message;
+      }
+    }
+  }
+  if (!--saving && me) loadTasks(false);             // then take the server's version
+}
+
 /* two taps on the card: the first asks, the second saves */
 async function quickDone(btn){
   if (!btn.classList.contains('sure')){
@@ -684,14 +724,10 @@ async function quickDone(btn){
     return;
   }
   const t = tasks[btn.dataset.done];
-  btn.disabled = true; btn.textContent = 'Saving…';
-  try{
-    // same values the job window sends for this role
-    const r = await call('app_update', { p_id: t.id, p_status: 'Completed', p_note: '',
-      p_technician: me.role === 'tech' ? '' : t.technician, p_tech_lead: me.role === 'admin' ? t.tech_lead : '' });
-    if (r.error) throw new Error(r.error);
-    toast('✓ Completed: ' + (t.merchant_name || t.task_code)); loadTasks(false);
-  }catch(e){ btn.disabled = false; btn.classList.remove('sure'); btn.textContent = '✓ Mark completed'; toast('Not saved: ' + e.message); }
+  btn.disabled = true;
+  // same values the job window sends for this role
+  saveJob(t, { p_id: t.id, p_status: 'Completed', p_note: '',
+    p_technician: me.role === 'tech' ? '' : t.technician, p_tech_lead: me.role === 'admin' ? t.tech_lead : '' });
 }
 
 /* ---------- update a job ---------- */
@@ -737,15 +773,11 @@ function openTask(t){
     $('modal').querySelectorAll('[data-status]').forEach(x => x.classList.remove('selected'));
     b.classList.add('selected'); status = b.dataset.status;
   });
-  $('save-btn').onclick = async () => {
-    $('save-btn').disabled = true; $('modal-msg').textContent = 'Saving…';
-    try{
-      const r = await call('app_update', { p_id: t.id, p_status: status,
-        p_technician: $('m-tech') ? $('m-tech').value : '', p_tech_lead: $('m-lead') ? $('m-lead').value : '',
-        p_note: $('m-note').value });
-      if (r.error) throw new Error(r.error);
-      closeModal(); toast('✓ Saved'); loadTasks(false);
-    }catch(e){ $('save-btn').disabled = false; $('modal-msg').textContent = 'Not saved: ' + e.message; }
+  $('save-btn').onclick = () => {
+    const note = $('m-note').value;
+    const args = { p_id: t.id, p_status: status,
+      p_technician: $('m-tech') ? $('m-tech').value : '', p_tech_lead: $('m-lead') ? $('m-lead').value : '', p_note: note };
+    closeModal(); saveJob(t, args, note);
   };
 }
 
@@ -815,7 +847,7 @@ function changePin(){
 }
 
 /* ---------- locations (office only) ---------- */
-let locData = null, locFilter = 'No tech lead';
+let locData = null, locFilter = 'No tech lead', locMode = 'lead', locMove = true, locBusy = false;
 const locPicked = new Set();
 const LOC_FILTERS = {
   'No tech lead': l => !l.leads.length,
@@ -870,8 +902,66 @@ async function loadLocations(){
     renderLocations();
   }catch(e){ $('loc-count').textContent = 'Could not load: ' + e.message; }
 }
+/* one card per tech lead: × removes, Add takes one name or several separated by commas */
+function renderByLead(){
+  const q = $('loc-search').value.trim().toLowerCase();
+  const leads = names.filter(n => n.role === 'lead').map(n => n.name);
+  const cards = leads.map(lead => {
+    let mine = locData.locations.filter(l => l.leads.includes(lead));
+    const byName = lead.toLowerCase().includes(q);
+    if (q && !byName) mine = mine.filter(l => l.name.toLowerCase().includes(q));
+    if (q && !byName && !mine.length) return '';
+    return `<div class="lead-card"><h3><span>${esc(lead)}</span><small>${mine.length} location${mine.length===1?'':'s'}</small></h3>
+      <div class="chips">${mine.map(l => `<span class="chip">${esc(l.name)}<button type="button" data-unloc="${esc(l.name)}" data-lead="${esc(lead)}" aria-label="Remove ${esc(l.name)}">×</button></span>`).join('') || '<span class="count-line">No locations yet.</span>'}</div>
+      <div class="add-row"><input type="text" list="loc-names" data-newloc="${esc(lead)}" placeholder="Add location…" autocomplete="off">
+        <button type="button" data-addloc="${esc(lead)}">Add</button></div></div>`;
+  }).join('');
+  $('loc-list').innerHTML = `<label class="move-line"><input type="checkbox" id="lead-move" ${locMove?'checked':''}> When adding, also move that location's open jobs</label>
+    <datalist id="loc-names">${locData.locations.map(l => `<option value="${esc(l.name)}">`).join('')}</datalist>` + (cards || '<div class="empty">Nothing found.</div>');
+}
+const findLoc = n => locData.locations.find(l => l.name.toLowerCase() === n.toLowerCase());
+async function changeLocations(list, lead, move, done){
+  locBusy = true; $('loc-msg').textContent = ''; toast('Saving…');
+  try{
+    const r = await call('app_set_locations', { p_locations: list, p_lead: lead, p_move: move });
+    await loadLocations();
+    toast('✓ ' + done + (r.moved ? ` · ${r.moved} job(s) moved` : ''));
+    return true;
+  }catch(e){ toast('NOT saved: ' + e.message); $('loc-msg').textContent = 'Not saved: ' + e.message; return false; }
+  finally{ locBusy = false; }
+}
+async function addLocations(lead){
+  if (locBusy || !locData) return;
+  const box = () => [...document.querySelectorAll('[data-newloc]')].find(x => x.dataset.newloc === lead);
+  const list = [...new Set(box().value.split(/[,;\/]+/).map(x => x.trim()).filter(Boolean)
+    .map(x => (findLoc(x) || { name: x }).name))]            // keep the spelling already in use
+    .filter(n => !((findLoc(n) || {}).leads || []).includes(lead));
+  if (!list.length){ toast('Type a location this lead does not have yet'); return; }
+  const taken = list.map(findLoc).filter(l => l && l.leads.length);
+  const jobs = locMove ? list.map(findLoc).filter(Boolean)
+    .reduce((n,l) => n + Object.entries(l.job_leads).filter(([k]) => k !== lead).reduce((a,[,c]) => a + c, 0), 0) : 0;
+  if ((taken.length || jobs) && !confirm(`Add ${list.join(', ')} to ${lead}?` +
+      taken.map(l => `\n${l.name} will be taken from ${l.leads.join(' and ')}.`).join('') +
+      (jobs ? `\n${jobs} open job(s) will move too.` : ''))) return;
+  if (await changeLocations(list, lead, locMove, 'Added')) box()?.focus();   // ready for the next one
+}
+async function removeLocation(name, lead){
+  if (locBusy) return;
+  const others = findLoc(name).leads.filter(n => n !== lead);
+  if (!confirm(`Remove ${name} from ${lead}?\nJobs already assigned stay as they are.`)) return;
+  await changeLocations([name], others[0] || '', false, 'Removed');
+}
+
 function renderLocations(){
   if (!locData) return;
+  $('loc-mode').innerHTML = [['lead','By tech lead'],['all','All locations']].map(([k,l]) => `<button data-locmode="${k}" class="${k===locMode?'active':''}">${l}</button>`).join('');
+  const byLead = locMode === 'lead';
+  ['loc-filters','loc-add'].forEach(x => $(x).hidden = byLead);
+  if (byLead){
+    $('loc-bar').hidden = $('loc-city').hidden = true;
+    $('loc-count').textContent = locData.no_location ? `${locData.no_location} open job(s) have a blank location. Fill those in on the Sheet.` : '';
+    return renderByLead();
+  }
   const all = locData.locations, q = $('loc-search').value.trim().toLowerCase();
   $('loc-filters').innerHTML = Object.keys(LOC_FILTERS).map(f =>
     `<button data-locfilter="${f}" class="${f===locFilter && !q?'active':''}">${f} (${all.filter(LOC_FILTERS[f]).length})</button>`).join('');
@@ -915,7 +1005,9 @@ async function saveLocations(){
 $('loc-search').oninput = renderLocations;
 $('loc-city').onclick = assignByCity;
 $('loc-save').onclick = saveLocations;
+$('loc-list').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.newloc) addLocations(e.target.dataset.newloc); };
 $('loc-list').onchange = e => {
+  if (e.target.id === 'lead-move'){ locMove = e.target.checked; return; }
   const n = e.target.dataset.loc;
   if (n === undefined) return;
   e.target.checked ? locPicked.add(n) : locPicked.delete(n);
@@ -1073,6 +1165,9 @@ document.addEventListener('click', e => {
   if ((el = q('[data-view]'))) return show(el.dataset.view);
   if ((el = q('[data-bk]'))) return backupAction(el);
   if ((el = q('[data-logtype]'))){ logType = el.dataset.logtype; return loadLog(false); }
+  if ((el = q('[data-locmode]'))){ locMode = el.dataset.locmode; locPicked.clear(); $('loc-search').value = ''; $('loc-msg').textContent = ''; return renderLocations(); }
+  if ((el = q('[data-unloc]'))) return removeLocation(el.dataset.unloc, el.dataset.lead);
+  if ((el = q('[data-addloc]'))) return addLocations(el.dataset.addloc);
   if ((el = q('[data-locfilter]'))){ locFilter = el.dataset.locfilter; $('loc-search').value = ''; return renderLocations(); }
   if ((el = q('[data-tab]'))){ tab = el.dataset.tab; filter = 'Open'; tasks = []; return loadTasks(false); }
   if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
@@ -1093,11 +1188,12 @@ $('date-clear').onclick = () => setDate('');
 
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
-  if (!me || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
+  if (!me || saving || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
   if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
-setInterval(refresh, 60000);
+setInterval(refresh, 30000);
+window.addEventListener('beforeunload', e => { if (saving) e.preventDefault(); });
 document.addEventListener('visibilitychange', refresh);
 
 Promise.all([loadNames(), initBio()]).then(() => {
