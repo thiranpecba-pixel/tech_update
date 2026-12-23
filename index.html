@@ -1733,6 +1733,24 @@ datePicker($('date-pick'), 'Show jobs of a date');
 datePicker($('log-from'), 'From date');
 datePicker($('log-to'), 'To date');
 
+/* ---------- phone Back button: step back inside the app instead of closing it ---------- */
+/* one spare history entry, added on a touch (browsers ignore entries added without one) */
+const guard = () => { if (me && !(history.state && history.state.guard)) history.pushState({ guard:true }, ''); };
+document.addEventListener('click', guard, true);
+function stepBack(){
+  if ($('modal-bg').style.display === 'flex'){ if (!locBusy) closeModal(); return true; }
+  if (view !== 'jobs'){ show('jobs'); return true; }
+  if (query || dateSel || filter !== 'Open'){
+    query = ''; $('search').value = ''; filter = 'Open'; tasks = []; setDate(''); return true;
+  }
+  if (window.scrollY > 200){ window.scrollTo({ top:0, behavior:'smooth' }); return true; }
+  return false;
+}
+window.addEventListener('popstate', () => {
+  if (!me) return;
+  if (stepBack()) guard(); else toast('Press back again to exit');
+});
+
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
 $('bio-btn').onclick = bioLogin;
