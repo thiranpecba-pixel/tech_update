@@ -7,6 +7,20 @@
 <title>Field Task Tracker</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script>
+function applyLook(){
+  let look = {};
+  try{ look = JSON.parse(localStorage.getItem('tt-look')) || {}; }catch(e){}
+  const theme = look.theme || 'auto', root = document.documentElement;
+  const shown = theme === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme;
+  root.dataset.theme = shown; root.dataset.text = look.text || 'normal';
+  const bar = document.querySelector('meta[name=theme-color]');
+  if (bar) bar.content = shown === 'dark' ? '#0E161E' : '#0F2A3F';
+  return look;
+}
+applyLook();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook);
+</script>
 <style>
   :root{
     --navy:#0F2A3F;
@@ -27,6 +41,7 @@
     --ink:#152431;
     --line:#DADFE3;
     --radius:10px;
+    --card:#fff; --card-2:#FAFAF8;
     font-size:16px;
   }
   *{box-sizing:border-box;}
@@ -53,7 +68,7 @@
   }
 
   #login-screen{
-    max-width:380px; margin:12vh auto 0; background:#fff; padding:32px 26px;
+    max-width:380px; margin:12vh auto 0; background:var(--card); padding:32px 26px;
     border-radius:14px; box-shadow:0 1px 3px rgba(15,42,63,.08), 0 8px 24px rgba(15,42,63,.06);
   }
   #login-screen .tagmark{width:14px;height:14px;background:var(--amber);border-radius:3px;transform:rotate(45deg);margin:0 auto 18px;}
@@ -62,7 +77,7 @@
   label{display:block; font-size:12px; font-weight:600; color:var(--navy-2); margin:14px 0 6px; text-transform:uppercase; letter-spacing:.4px;}
   select, input[type=text], input[type=password], textarea{
     width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:8px;
-    font-size:15px; background:#fff; color:var(--ink); font-family:inherit;
+    font-size:15px; background:var(--card); color:var(--ink); font-family:inherit;
   }
   select:focus, input:focus, textarea:focus{outline:2px solid var(--blue); outline-offset:1px;}
   button.primary{
@@ -89,7 +104,7 @@
   }
   .filters{display:flex; gap:8px; overflow-x:auto; padding:8px 0 14px; -webkit-overflow-scrolling:touch;}
   .filters button{
-    flex:0 0 auto; border:1px solid var(--line); background:#fff; color:var(--navy-2);
+    flex:0 0 auto; border:1px solid var(--line); background:var(--card); color:var(--navy-2);
     padding:7px 13px; border-radius:20px; font-size:13px; cursor:pointer;
   }
   .filters button.active{background:var(--navy); color:#fff; border-color:var(--navy);}
@@ -101,7 +116,7 @@
   }
   .search-bar input{
     width:100%; padding:10px 34px 10px 34px; border:1px solid var(--line); border-radius:10px;
-    font-size:14.5px; background:#fff; color:var(--ink); font-family:inherit;
+    font-size:14.5px; background:var(--card); color:var(--ink); font-family:inherit;
   }
   .search-bar input:focus{outline:none; border-color:var(--navy-2);}
   .search-bar .search-clear{
@@ -126,7 +141,7 @@
   .tabs button.active .count{background:var(--navy); color:#fff;}
 
   .task-card{
-    background:#fff; border-radius:var(--radius); padding:14px 16px; margin-bottom:10px;
+    background:var(--card); border-radius:var(--radius); padding:14px 16px; margin-bottom:10px;
     border:1px solid var(--line); box-shadow:0 1px 2px rgba(15,42,63,.04);
     cursor:pointer;
   }
@@ -164,14 +179,14 @@
   .empty{text-align:center; color:var(--grey); padding:60px 20px; font-size:14px;}
 
   /* Dashboard view */
-  .dash-card{background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 16px; margin-bottom:16px; box-shadow:0 1px 3px rgba(15,42,63,.05);}
+  .dash-card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 16px; margin-bottom:16px; box-shadow:0 1px 3px rgba(15,42,63,.05);}
   .dash-section-title{font-size:13px; font-weight:700; color:var(--navy-2); text-transform:uppercase; letter-spacing:.5px; margin:0 0 14px; display:flex; align-items:center; gap:8px;}
   .dash-section-title .swatch{width:8px; height:8px; border-radius:2px; background:var(--amber); transform:rotate(45deg); flex:0 0 auto;}
   .dash-hint{font-size:12px; color:var(--grey); margin:-8px 0 14px;}
 
   .stat-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:10px;}
   .stat-tile{
-    background:#FBFBFA; border:1px solid var(--line); border-left:4px solid var(--navy);
+    background:var(--card-2); border:1px solid var(--line); border-left:4px solid var(--navy);
     border-radius:8px; padding:12px 14px;
   }
   .stat-tile .label{font-size:10.5px; color:var(--grey); text-transform:uppercase; letter-spacing:.3px; margin-bottom:6px; font-weight:600;}
@@ -184,10 +199,10 @@
   .stat-tile.c-red{border-left-color:#B3261E;}
 
   .dash-table-wrap{overflow-x:auto; border-radius:10px; border:1px solid var(--line); margin:0 -2px;}
-  table.dash-table{width:100%; border-collapse:collapse; background:#fff; font-size:13px; white-space:nowrap;}
+  table.dash-table{width:100%; border-collapse:collapse; background:var(--card); font-size:13px; white-space:nowrap;}
   table.dash-table th{background:var(--grey-bg); color:var(--navy-2); text-align:left; padding:9px 12px; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; position:sticky; top:0;}
   table.dash-table td{padding:9px 12px; border-top:1px solid var(--line); color:var(--ink);}
-  table.dash-table tr:nth-child(even) td{background:#FAFAF8;}
+  table.dash-table tr:nth-child(even) td{background:var(--card-2);}
   .pct-badge{display:inline-block; padding:3px 10px; border-radius:20px; font-size:11.5px; font-weight:700; white-space:nowrap;}
   .pct-green{background:var(--green-bg); color:var(--green);}
   .pct-amber{background:var(--amber-bg); color:var(--amber);}
@@ -215,7 +230,7 @@
     align-items:flex-end; justify-content:center;
   }
   #modal{
-    background:#fff; width:100%; max-width:480px; border-radius:16px 16px 0 0;
+    background:var(--card); width:100%; max-width:480px; border-radius:16px 16px 0 0;
     padding:22px 20px 26px; max-height:88vh; overflow-y:auto;
   }
   @media (min-width:560px){
@@ -228,7 +243,7 @@
   .status-options{display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;}
   .status-options button{
     flex:1; min-width:90px; padding:10px 6px; border-radius:8px; border:1.5px solid var(--line);
-    background:#fff; font-size:13px; font-weight:600; cursor:pointer; color:var(--grey);
+    background:var(--card); font-size:13px; font-weight:600; cursor:pointer; color:var(--grey);
   }
   .status-options button.selected{border-color:var(--navy); background:var(--navy); color:#fff;}
   #modal-actions{display:flex; gap:10px; margin-top:20px;}
@@ -241,7 +256,7 @@
   /* new in this version */
   .nav{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;}
   header.app .nav button{background:transparent; color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:8px; padding:6px 10px; font-size:12px; cursor:pointer;}
-  header.app .nav button.active{background:#fff; color:var(--navy);}
+  header.app .nav button.active{background:var(--card); color:var(--navy);}
   .status-Closed{background:var(--green-bg); color:var(--green);}
   .more{margin:6px 0 0;}
   .notes-old{white-space:pre-wrap; font-size:12.5px; background:var(--grey-bg); border-radius:8px; padding:8px 10px; margin-top:8px; max-height:130px; overflow:auto;}
@@ -253,22 +268,22 @@
   .date-bar label{display:inline; margin:0; font-size:11px; white-space:nowrap;}
   .date-bar input[type=date]{flex:1; width:auto; min-width:0; padding:9px 10px; font-size:14.5px; border-radius:10px;}
   .date-bar button{
-    flex:0 0 auto; border:1px solid var(--line); background:#fff; color:var(--navy-2);
+    flex:0 0 auto; border:1px solid var(--line); background:var(--card); color:var(--navy-2);
     padding:9px 13px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;
   }
   .date-bar button:active{background:var(--grey-bg);}
   [hidden]{display:none !important;}
   #view-dash{max-width:1100px;}
   /* locations */
-  .loc-row{display:flex; align-items:center; gap:12px; background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:12px 14px; margin:0 0 8px; text-transform:none; letter-spacing:0; font-weight:400; cursor:pointer;}
+  .loc-row{display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:12px 14px; margin:0 0 8px; text-transform:none; letter-spacing:0; font-weight:400; cursor:pointer;}
   .loc-row input{width:20px; height:20px; flex:0 0 auto;}
   .loc-row .name{font-size:14.5px; font-weight:700; color:var(--ink);}
   .loc-row .sub{font-size:12.5px; color:var(--grey); margin-top:2px;}
   .loc-row .warn{color:var(--escalate); font-weight:600;}
-  #loc-bar{position:sticky; bottom:0; background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 -4px 14px rgba(15,42,63,.08);}
+  #loc-bar{position:sticky; bottom:0; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 -4px 14px rgba(15,42,63,.08);}
   #loc-bar label{display:flex; align-items:center; gap:8px; margin:8px 0 0; text-transform:none;}
   #loc-bar button.primary{margin-top:10px;}
-  #bk-body td button{border:1px solid var(--line); background:#fff; color:var(--navy-2); border-radius:8px; padding:7px 11px; font-size:12.5px; font-weight:600; cursor:pointer; margin-left:6px;}
+  #bk-body td button{border:1px solid var(--line); background:var(--card); color:var(--navy-2); border-radius:8px; padding:7px 11px; font-size:12.5px; font-weight:600; cursor:pointer; margin-left:6px;}
   #bk-body td button.danger{color:var(--escalate);}
   #bk-body button:disabled{opacity:.4;}
   #bk-body table.dash-table td, #bk-body table.dash-table th{padding:8px; white-space:normal;}
@@ -277,7 +292,7 @@
   /* activity log */
   #view-log .date-bar{padding:0 0 10px;}
   #view-log select{margin-bottom:10px;}
-  .log-row{background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; margin-bottom:8px; font-size:13px; overflow-wrap:anywhere;}
+  .log-row{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; margin-bottom:8px; font-size:13px; overflow-wrap:anywhere;}
   .log-row .when{font-size:11.5px; color:var(--grey); margin-bottom:3px;}
   .log-row .job{font-size:12px; color:var(--navy-2); margin-top:3px;}
   .log-row .note{white-space:pre-wrap;}
@@ -296,7 +311,7 @@
   #login-screen .tagmark{animation:turn .7s cubic-bezier(.2,1.4,.4,1) both;}
   button.link{display:block; margin:14px auto 0; background:none; border:none; color:var(--blue); font-size:14px; font-weight:600; cursor:pointer;}
   #bio-btn{padding:16px;}
-  #bio-btn.second{background:#fff; color:var(--navy); border:1.5px solid var(--line);}
+  #bio-btn.second{background:var(--card); color:var(--navy); border:1.5px solid var(--line);}
   button{-webkit-tap-highlight-color:transparent;}
   button:not(:disabled):active{transform:scale(.97);}
   button{transition:transform .12s, background-color .2s, color .2s, border-color .2s;}
@@ -310,9 +325,9 @@
   .task-card[data-s=NeedFurtherAttention]{border-left-color:var(--escalate);}
   .enter{animation:rise .35s cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--n) * 45ms);}
   main:not([hidden]){animation:fade .25s both;}
-  .done-btn{width:100%; margin-top:12px; padding:11px; border-radius:10px; border:1.5px solid var(--green); background:#fff; color:var(--green); font-size:14px; font-weight:700; cursor:pointer;}
+  .done-btn{width:100%; margin-top:12px; padding:11px; border-radius:10px; border:1.5px solid var(--green); background:var(--card); color:var(--green); font-size:14px; font-weight:700; cursor:pointer;}
   .done-btn.sure{background:var(--green); color:#fff; animation:pop .3s both;}
-  .skel{height:104px; border-radius:14px; margin-bottom:10px; background:linear-gradient(90deg,#fff 25%,#E9ECEF 45%,#fff 65%) 0 0/300% 100%; animation:shine 1.2s linear infinite;}
+  .skel{height:104px; border-radius:14px; margin-bottom:10px; background:linear-gradient(90deg,var(--card) 25%,var(--grey-bg) 45%,var(--card) 65%) 0 0/300% 100%; animation:shine 1.2s linear infinite;}
   .map-link{display:block; text-align:center; margin:0 0 12px; padding:11px; border-radius:10px; background:var(--blue-bg); color:var(--blue); font-weight:700; font-size:14px; text-decoration:none;}
   #modal-bg{animation:fade .2s both;}
   #modal{animation:sheet .32s cubic-bezier(.2,.8,.2,1) both;}
@@ -328,7 +343,7 @@
   /* phones: menu at the bottom, within thumb reach */
   @media (max-width:760px){
     header.app .nav{position:fixed; left:0; right:0; bottom:0; z-index:15; flex-wrap:nowrap; justify-content:space-around; gap:0;
-      background:#fff; border-top:1px solid var(--line); padding:6px 2px calc(6px + env(safe-area-inset-bottom)); box-shadow:0 -4px 16px rgba(15,42,63,.08);}
+      background:var(--card); border-top:1px solid var(--line); padding:6px 2px calc(6px + env(safe-area-inset-bottom)); box-shadow:0 -4px 16px rgba(15,42,63,.08);}
     header.app .nav button{flex:1; min-width:0; flex-direction:column; gap:3px; padding:6px 0; font-size:10px; font-weight:600; color:var(--grey); border-radius:12px;}
     header.app .nav button.active{background:var(--amber-bg); color:var(--navy);}
     .nav svg{width:21px; height:21px;}
@@ -341,12 +356,12 @@
   #modal{overscroll-behavior:contain; max-height:88dvh;}
   #m-log{height:170px; overflow-y:auto; overscroll-behavior:contain;}   /* fixed, so the window does not jump when history arrives */
   /* locations by tech lead */
-  .lead-card{background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;}
+  .lead-card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;}
   .lead-card h3{margin:0 0 10px; font-size:15px; color:var(--navy); display:flex; justify-content:space-between; gap:8px;}
   .lead-card h3 small{color:var(--grey); font-weight:600;}
   .chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;}
   .chip{display:inline-flex; align-items:center; gap:4px; background:var(--grey-bg); border-radius:20px; padding:3px 4px 3px 13px; font-size:13.5px; font-weight:600;}
-  .chip button{border:none; background:#fff; color:var(--escalate); width:28px; height:28px; border-radius:50%; font-size:17px; line-height:1; cursor:pointer;}
+  .chip button{border:none; background:var(--card); color:var(--escalate); width:28px; height:28px; border-radius:50%; font-size:17px; line-height:1; cursor:pointer;}
   .add-row{display:flex; gap:8px;}
   .add-row input{flex:1; min-width:0;}
   .add-row button{border:none; background:var(--navy); color:#fff; border-radius:8px; padding:0 18px; font-weight:700; cursor:pointer;}
@@ -355,7 +370,7 @@
   .hint .have{color:var(--green);}
   .hint .other{color:var(--amber);}
   .chip.same{background:var(--green-bg); box-shadow:0 0 0 2px var(--green); animation:pop .3s;}
-  .swap-open{margin:0 0 12px; background:#fff;}
+  .swap-open{margin:0 0 12px; background:var(--card);}
   .sw-find{margin-top:8px;}
   .picks{max-height:170px; overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:8px; margin-top:8px; padding:2px 10px;}
   label.pick{display:flex; align-items:center; gap:10px; margin:0; padding:9px 0; text-transform:none; letter-spacing:0; font-size:14px; font-weight:600; border-top:1px solid var(--line); cursor:pointer;}
@@ -367,11 +382,11 @@
   .quick button{border:1px solid var(--line); background:var(--grey-bg); color:var(--navy-2); border-radius:16px; padding:7px 11px; font-size:12.5px; cursor:pointer;}
   .past{margin:10px 0; padding:9px 11px; border-radius:8px; background:var(--amber-bg); font-size:12.5px;}
   #toast{width:max-content;}
-  #toast button{margin-left:14px; border:none; background:#fff; color:var(--navy); border-radius:16px; padding:6px 14px; font-weight:700; cursor:pointer;}
+  #toast button{margin-left:14px; border:none; background:var(--card); color:var(--navy); border-radius:16px; padding:6px 14px; font-weight:700; cursor:pointer;}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
-  .net-bar button{margin-left:8px; border:1px solid currentColor; background:#fff; color:inherit; border-radius:14px; padding:3px 10px; font-weight:700; cursor:pointer;}
+  .net-bar button{margin-left:8px; border:1px solid currentColor; background:var(--card); color:inherit; border-radius:14px; padding:3px 10px; font-weight:700; cursor:pointer;}
   /* ---------- live animations ---------- */
   .status-chip{display:inline-flex; align-items:center; gap:5px;}
   .status-NeedFurtherAttention::before, .status-NeedWorkshopAttention::before, .status-Pending::before{content:''; width:6px; height:6px; border-radius:50%; background:currentColor; animation:blink 1.6s ease-in-out infinite;}
@@ -407,6 +422,25 @@
   @keyframes burst{to{transform:translate(var(--x),var(--y)) rotate(var(--r)); opacity:0;}}
   @keyframes float{50%{transform:translateY(-7px);}}
   @keyframes grow{from{background-size:0 3px;}}
+  /* ---------- dark, sunlight and large text ---------- */
+  :root[data-theme=dark]{
+    color-scheme:dark;
+    --card:#18232E; --card-2:#1D2A36; --paper:#0E161E; --ink:#E8EEF3; --line:#2E3E4C;
+    --navy:#A9D0F0; --navy-2:#BCD6EC; --grey:#9AA8B5; --grey-bg:#24323F;
+    --amber:#F0A848; --amber-bg:#3D2C12; --green:#5FCB92; --green-bg:#14362A; --blue:#7DB5F0; --blue-bg:#17304A;
+    --workshop:#BBA2F0; --workshop-bg:#2C2345; --escalate:#FF8A80; --escalate-bg:#44201E;
+  }
+  :root[data-theme=dark] :is(button.primary, .filters button.active, .tabs button.active .count, .status-options button.selected, #save-btn, #toast, .add-row button){color:#0E161E;}
+  :root[data-theme=dark] :is(.delay-flag, .auth-error, .pct-red){color:var(--escalate);}
+  :root[data-theme=dark] .pct-red{background:var(--escalate-bg);}
+  :root[data-theme=dark] .net-bar.warn{color:var(--amber);}
+  :root[data-theme=dark] body:has(#login-screen:not([hidden])){background:linear-gradient(160deg,#1D4A6B 0 42%,var(--paper) 42%);}
+  :root[data-theme=sun]{--paper:#fff; --ink:#000; --line:#5C6670; --grey:#2F363D; --navy:#001B33; --navy-2:#002745; --amber:#8A4B00; --green:#0B5C34; --blue:#0A4A8F; --card-2:#fff;}
+  :root[data-theme=sun] :is(.task-card, .dash-card, .filters button, select, input, textarea){border-width:2px;}
+  :root[data-theme=sun] .task-card{border-left-width:7px;}
+  :root[data-theme=sun] :is(.meta, .bottom, .ref-row, .status-chip, .count-line, .sub){font-weight:700;}
+  :root[data-text=large] :is(main, #login-screen, .net-bar){zoom:1.18;}
+  :root[data-text=large] #modal{zoom:1.15; max-height:76dvh;}
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -425,6 +459,7 @@
     <button class="primary" id="login-btn">Log in</button>
   </div>
   <button type="button" class="link" id="use-pin" hidden>Use PIN instead</button>
+  <button type="button" class="link" id="login-look">Display settings</button>
   <div id="login-error" class="auth-error"></div>
 </div>
 
@@ -442,6 +477,7 @@
     <div class="tools">
       <button id="install-btn" hidden>Install</button>
       <button id="alert-btn" hidden>Alerts</button>
+      <button id="look-btn">Display</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
     </div>
@@ -1601,6 +1637,23 @@ $('log-from').onchange = $('log-to').onchange = $('log-who').onchange = () => lo
 $('log-more').onclick = () => loadLog(true);
 let logWait;
 $('log-search').oninput = () => { clearTimeout(logWait); logWait = setTimeout(() => loadLog(false), 350); };
+
+/* ---------- display: theme and text size, remembered on this phone ---------- */
+function openLook(){
+  const look = applyLook();
+  const group = (key, current, list) => `<div class="status-options">${list.map(([v, l]) =>
+    `<button type="button" data-look="${key}" data-value="${v}" class="${v === current ? 'selected' : ''}">${l}</button>`).join('')}</div>`;
+  openModal(`<h2>Display</h2><label>Theme</label>${group('theme', look.theme || 'auto', [['auto','Auto'],['light','☀ Light'],['dark','☾ Dark'],['sun','Sunlight']])}
+    <div class="addr" style="margin:8px 0 0">Auto follows your phone. Sunlight is high contrast for outdoors.</div>
+    <label>Text size</label>${group('text', look.text || 'normal', [['normal','Normal'],['large','Large']])}
+    <div id="modal-actions"><button id="save-btn" data-close>Done</button></div>`);
+  $('modal').querySelectorAll('[data-look]').forEach(b => b.onclick = () => {
+    const next = Object.assign(applyLook(), { [b.dataset.look]: b.dataset.value });
+    remember('tt-look', next); applyLook();
+    $('modal').querySelectorAll(`[data-look="${b.dataset.look}"]`).forEach(x => x.classList.toggle('selected', x === b));
+  });
+}
+$('look-btn').onclick = $('login-look').onclick = openLook;
 
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
