@@ -535,7 +535,7 @@ const canFilterDates = () => !!me && DATE_FILTER_ROLES.includes(me.role);
 
 const offlineError = () => Object.assign(new Error('No connection'), { offline:true });
 async function rpc(fn, args = {}){
-  const slow = (fn === 'app_tasks' || fn === 'app_update') && AbortSignal.timeout;   // weak signal: give up and keep it
+  const slow = ['app_tasks','app_update','app_names'].includes(fn) && AbortSignal.timeout;   // weak signal: give up and keep it
   let res, data;
   try{
     res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
@@ -560,10 +560,20 @@ function toast(text){
 }
 
 /* ---------- login ---------- */
+let serverDown = false;
+/* "open" lasts until the app or tab is closed, so a reload does not ask again */
+const visit = v => { try{ if (v === undefined) return sessionStorage.getItem('tt-open') === '1'; v ? sessionStorage.setItem('tt-open', '1') : sessionStorage.removeItem('tt-open'); }catch(e){} return false; };
+/* a different person is logging in on this phone: end the previous login and its notifications */
+async function replaceUser(next){
+  const old = store.get();
+  if (!old) return;
+  rpc('app_logout', { p_token: old.token }).catch(() => {});
+  if (old.name !== next) await stopAlerts();
+}
 async function loadNames(){
   try{
     try{ names = await rpc('app_names'); remember('tt-names', names); }
-    catch(e){ names = recall('tt-names') || []; if (!names.length) throw e; }
+    catch(e){ serverDown = !!e.offline; names = recall('tt-names') || []; if (!names.length) throw e; }
     const groups = [['lead','Tech Leads'],['tech','Technicians'],['admin','Office']];
     $('login-name').innerHTML = groups.map(([r,l]) => `<optgroup label="${l}">` +
       names.filter(n => n.role === r).map(n => `<option>${esc(n.name)}</option>`).join('') + '</optgroup>').join('');
@@ -575,11 +585,11 @@ async function login(){
   try{
     const r = await rpc('app_login', { p_name: $('login-name').value, p_pin: $('login-pin').value });
     if (r.error) return showError(r.error);
-    me = r; store.set(me); $('login-pin').value = ''; remember('tt-last', r.name); start(); offerBio();
+    await replaceUser(r.name); me = r; store.set(me); $('login-pin').value = ''; remember('tt-last', r.name); start(); offerBio();
   }catch(e){ showError(e.message); }
 }
 function signOut(){
-  stopAlerts(); try{ localStorage.removeItem('tt-cache'); }catch(e){}
+  visit(false); stopAlerts(); try{ localStorage.removeItem('tt-cache'); }catch(e){}
   $('net-bar').hidden = $('sync-bar').hidden = true;
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
@@ -594,6 +604,7 @@ function signOut(){
   ready = null; prepareBio(); loginLayout();
 }
 function start(){
+  visit(true);
   $('login-screen').hidden = true; $('app').hidden = false;
   $('app').classList.toggle('solo', me.role !== 'admin');     // only Jobs: no bottom menu needed
   $('who').textContent = me.name + ' · ' + {lead:'Tech Lead', tech:'Technician', admin:'Office'}[me.role];
@@ -670,7 +681,8 @@ async function bioLogin(){
     ready = null;                                  // each challenge works once
     const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: o.options });
     $('bio-btn').textContent = 'Logging in…';
-    me = await passkey({ action:'login_verify', name, challengeId: o.challengeId, response });
+    const r = await passkey({ action:'login_verify', name, challengeId: o.challengeId, response });
+    await replaceUser(r.name); me = r;
     store.set(me); addTo('tt-passkey', me.name); remember('tt-last', me.name); $('login-pin').value = ''; start();
   }catch(e){ showError(bioMessage(e)); }
   $('bio-btn').textContent = 'Log in with fingerprint / face';
@@ -990,7 +1002,7 @@ function startAlerts(){
   if (on) subscribe().catch(() => {});
 }
 function stopAlerts(){                                // the next person on this phone must not get them
-  if (canPush) navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(() => {});
+  if (canPush) return navigator.serviceWorker.getRegistration().then(r => r && r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(() => {});
 }
 $('alert-btn').onclick = async () => {
   try{
@@ -1637,6 +1649,13 @@ function setDate(d){
 $('date-pick').onchange = () => setDate($('date-pick').value);
 $('date-clear').onclick = () => setDate('');
 
+/* left in the background for 30 minutes: ask again */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+  else if (me && hiddenAt && Date.now() - hiddenAt > 1800000 && navigator.onLine){ visit(false); location.reload(); }
+});
+
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
   if (!me || flushing || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
@@ -1653,7 +1672,11 @@ Promise.all([loadNames(), initBio()]).then(() => {
   const last = recall('tt-last');
   if (names.some(n => n.name === last)) $('login-name').value = last;
   loginLayout();
-  me = store.get(); if (me) start(); else prepareBio();
+  // ask who it is on every new opening. Only without signal (when logging in is impossible)
+  // does a technician or tech lead carry on with the saved login; the office never does.
+  const saved = store.get();
+  if (saved && (visit() || (saved.role !== 'admin' && (!navigator.onLine || serverDown)))){ me = saved; start(); }
+  else prepareBio();
 });
 </script>
 </body>
