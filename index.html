@@ -363,6 +363,10 @@
   label.pick input{width:19px; height:19px; flex:0 0 auto;}
   label.pick small{margin-left:auto; color:var(--grey); font-weight:400;}
   label.pick.all{color:var(--blue);}
+  .quick{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;}
+  .quick button{border:1px solid var(--line); background:var(--grey-bg); color:var(--navy-2); border-radius:16px; padding:7px 11px; font-size:12.5px; cursor:pointer;}
+  .past{margin:10px 0; padding:9px 11px; border-radius:8px; background:var(--amber-bg); font-size:12.5px;}
+  #toast button{margin-left:14px; border:none; background:#fff; color:var(--navy); border-radius:16px; padding:6px 14px; font-weight:700; cursor:pointer;}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -515,7 +519,7 @@ async function rpc(fn, args = {}){
 const call = (fn, args = {}) => rpc(fn, Object.assign({ p_token: me.token }, args));
 let toastWait;
 function toast(text){
-  $('toast').textContent = text; $('toast').classList.add('show');
+  $('toast').textContent = text; $('toast').style.pointerEvents = 'none'; $('toast').classList.add('show');
   clearTimeout(toastWait); toastWait = setTimeout(() => $('toast').classList.remove('show'), 2600);
 }
 
@@ -814,8 +818,35 @@ function saveJob(t, args, note){
     const i = tasks.indexOf(t);
     if (i >= 0){ tasks.splice(i, 1); total--; }
   }
+  if (args.p_status === 'Completed' && before(item).status !== 'Completed'){
+    item.holdUntil = Date.now() + 6000; putItem(item);
+    renderList(); netBar(); undoToast(item);
+    return setTimeout(flush, 6100);
+  }
   renderList(); netBar(); toast(navigator.onLine ? 'Saving…' : 'Saved on this phone. It will be sent later.');
   flush();
+}
+const before = item => item.before;
+/* a completion waits a few seconds, so a wrong tap can be taken back */
+function undoToast(item){
+  toast('Marked completed');
+  const t = $('toast'), b = document.createElement('button');
+  b.textContent = 'Undo'; t.appendChild(b); t.style.pointerEvents = 'auto';
+  clearTimeout(toastWait); toastWait = setTimeout(() => t.classList.remove('show'), 5800);
+  b.onclick = () => {
+    if (!mine().some(q => q.qid === item.qid)) return toast('Already sent');
+    dropItem(item.qid); netBar(); toast('Undone');
+    tasks = []; loadTasks(false);
+  };
+}
+/* the oldest update that may be sent now; later updates of a waiting job wait too */
+function nextItem(){
+  const waiting = new Set();
+  return mine().find(q => {
+    if (q.problem) return false;
+    if (q.holdUntil > Date.now() || waiting.has(q.args.p_id)){ waiting.add(q.args.p_id); return false; }
+    return true;
+  });
 }
 async function findJob(b){
   for (let offset = 0; ; ){
@@ -832,7 +863,7 @@ async function flush(){
   let sent = 0;
   try{
     let item;
-    while (me && (item = mine().find(q => !q.problem))){
+    while (me && (item = nextItem())){
       const b = item.before, args = Object.assign({}, item.args), name = b.merchant_name || b.task_code;
       try{
         if (item.late){
@@ -973,10 +1004,14 @@ function openTask(t){
     ${me.role !== 'tech' ? `<label>Technician</label><select id="m-tech">${opts(me.role==='admin' ? techs.concat(leads) : techs, t.technician, 'Choose technician…')}</select>` : ''}
     <label>Status</label><div class="status-options">${SET_STATUSES.map(s => `<button type="button" data-status="${s}" class="${s===t.status?'selected':''}">${s}</button>`).join('')}</div>
     ${t.notes ? `<div class="notes-old">${esc(t.notes)}</div>` : ''}
-    <label>Add a note</label><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
+    <label>Add a note</label><div class="quick">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
     <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save update</button></div>
     <div id="modal-msg"></div>
     ${me.role === 'admin' ? '<label>History</label><div id="m-log" class="count-line">Loading…</div>' : ''}`);
+  $('modal').querySelectorAll('[data-quick]').forEach(b => b.onclick = () => {
+    const n = $('m-note'); n.value = (n.value.trim() ? n.value.trim() + '. ' : '') + b.dataset.quick;
+  });
+  showPast(t);
   if (me.role === 'admin'){
     const box = $('m-log');                          // stays tied to this job if another is opened
     call('app_job_log', { p_id: String(t.id) })
@@ -990,10 +1025,30 @@ function openTask(t){
   });
   $('save-btn').onclick = () => {
     const note = $('m-note').value;
+    if (['Need Workshop Attention','Need Further Attention'].includes(status) && status !== t.status && !note.trim()){
+      $('modal-msg').textContent = 'Please add a short reason first.'; $('m-note').focus(); return;
+    }
     const args = { p_id: t.id, p_status: status,
       p_technician: $('m-tech') ? $('m-tech').value : '', p_tech_lead: $('m-lead') ? $('m-lead').value : '', p_note: note };
     closeModal(); saveJob(t, args, note);
   };
+}
+
+const QUICK = ['Customer closed','Customer not reachable','Waiting for parts','Machine taken to workshop','Replaced machine','Tested OK'];
+/* other jobs for the same TID or serial number (only those this person is allowed to see) */
+async function showPast(t){
+  const key = t.serial || t.ref_no;
+  if (!key || !navigator.onLine) return;
+  const box = document.createElement('div');
+  $('modal').querySelector('.addr').after(box);
+  try{
+    const r = await call('app_tasks', { p_tab: tab, p_status:'All', p_search: key, p_offset: 0 });
+    const past = r.tasks.filter(x => x.id !== t.id && (t.serial ? x.serial === t.serial : x.ref_no === t.ref_no));
+    if (!past.length) return;
+    box.className = 'past';
+    box.innerHTML = `<b>⚠ ${past.length} other job(s) for this ${t.serial ? 'serial number' : 'number'}</b>` +
+      past.slice(0, 3).map(x => `<div>${esc(x.task_code)} · ${esc(x.status)}${x.date_assigned ? ' · ' + esc(String(x.date_assigned).slice(0, 10)) : ''}</div>`).join('');
+  }catch(e){}
 }
 
 /* ---------- dashboard (admin only) ---------- */
