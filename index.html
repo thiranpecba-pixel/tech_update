@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0F2A3F">
 <title>Field Task Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   :root{
     --navy:#0F2A3F;
@@ -361,6 +363,10 @@
   label.pick input{width:19px; height:19px; flex:0 0 auto;}
   label.pick small{margin-left:auto; color:var(--grey); font-weight:400;}
   label.pick.all{color:var(--blue);}
+  .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
+  .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
+  .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
+  .net-bar button{margin-left:8px; border:1px solid currentColor; background:#fff; color:inherit; border-radius:14px; padding:3px 10px; font-weight:700; cursor:pointer;}
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -394,10 +400,14 @@
       <button data-view="log"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span>Log</span></button>
     </div>
     <div class="tools">
+      <button id="install-btn" hidden>Install</button>
+      <button id="alert-btn" hidden>Alerts</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
     </div>
   </header>
+  <div class="net-bar" id="net-bar" hidden></div>
+  <div class="net-bar" id="sync-bar" hidden></div>
 
   <main id="view-jobs">
     <div class="search-bar"><input type="text" id="search" placeholder="Search merchant, TID, location, technician…" autocomplete="off" style="padding-left:12px"></div>
@@ -467,6 +477,8 @@
 const SUPABASE_URL = 'https://kwfsqathjxqbrdwlrwmg.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_C3dhOq_Bc3Yz6JSgHov_Gg_CaCyDDiD';
 
+const VAPID_PUBLIC = 'BCli-uaAVHJLhbMHDRLY54HbAAUEz-RATCISqxrCvfGi0AlbgxUTj2Z3a6Q3YaGKfzuhHue0k2isXUI05q85z88';   // public half of the notification key
+
 const TABS = [['New Installation','POS Courier'],['Field Visit','POS Field Visit'],['Field Transfer','POS Field Transfer'],['Breakdown','Breakdown'],['Service Agreement','Service Agreements']];
 const SET_STATUSES = ['Pending','Need Workshop Attention','Need Further Attention','Completed'];
 const $ = id => document.getElementById(id);
@@ -481,12 +493,19 @@ let me = null, names = [], view = 'jobs', tab = TABS[0][0], filter = 'Open', que
 let dateSel = '';                               // YYYY-MM-DD, empty = all dates
 const canFilterDates = () => !!me && DATE_FILTER_ROLES.includes(me.role);
 
+const offlineError = () => Object.assign(new Error('No connection'), { offline:true });
 async function rpc(fn, args = {}){
-  const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
-    method:'POST', headers:{ apikey: SUPABASE_KEY, 'Content-Type':'application/json' }, body: JSON.stringify(args)
-  });
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  const slow = (fn === 'app_tasks' || fn === 'app_update') && AbortSignal.timeout;   // weak signal: give up and keep it
+  let res, data;
+  try{
+    res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+      method:'POST', headers:{ apikey: SUPABASE_KEY, 'Content-Type':'application/json' }, body: JSON.stringify(args),
+      signal: slow ? AbortSignal.timeout(25000) : undefined
+    });
+    const text = await res.text();
+    data = text ? JSON.parse(text) : null;
+  }catch(e){ throw offlineError(); }
+  if ([502,503,504].includes(res.status)) throw offlineError();
   if (!res.ok){
     if (String(data && data.message).includes('SESSION_EXPIRED')){ signOut(); throw new Error('Please log in again'); }
     throw new Error((data && data.message) || 'Server error');
@@ -503,7 +522,8 @@ function toast(text){
 /* ---------- login ---------- */
 async function loadNames(){
   try{
-    names = await rpc('app_names');
+    try{ names = await rpc('app_names'); remember('tt-names', names); }
+    catch(e){ names = recall('tt-names') || []; if (!names.length) throw e; }
     const groups = [['lead','Tech Leads'],['tech','Technicians'],['admin','Office']];
     $('login-name').innerHTML = groups.map(([r,l]) => `<optgroup label="${l}">` +
       names.filter(n => n.role === r).map(n => `<option>${esc(n.name)}</option>`).join('') + '</optgroup>').join('');
@@ -519,6 +539,8 @@ async function login(){
   }catch(e){ showError(e.message); }
 }
 function signOut(){
+  stopAlerts(); try{ localStorage.removeItem('tt-cache'); }catch(e){}
+  $('net-bar').hidden = $('sync-bar').hidden = true;
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   locData = null; locPicked.clear(); $('loc-list').innerHTML = ''; $('loc-msg').textContent = ''; $('loc-search').value = '';
@@ -545,6 +567,7 @@ function start(){
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   $('date-bar').hidden = !canFilterDates();
   show('jobs', true);
+  netBar(); flush(); syncStatus(); startAlerts();
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
@@ -661,9 +684,15 @@ async function loadTasks(append, pickTab){
       if (t){ tab = t[0]; return loadTasks(false); }
     }
     const fresh = !append && !tasks.length;        // animate a new list, not the background refresh
+    if (!append && !query && !dateSel) keepList(tab, filter, r);
+    r.tasks.forEach(overlay);
     tasks = append ? tasks.concat(r.tasks) : r.tasks; total = r.total;
     renderTabs(r.counts); renderList(fresh);
-  }catch(e){ if (me && mine === seq) $('count-line').textContent = 'Could not load: ' + e.message; }
+    netBar(); prefetch();
+  }catch(e){
+    if (!me || mine !== seq) return;
+    if (e.offline && !append) showSaved(); else $('count-line').textContent = 'Could not load: ' + e.message;
+  }
 }
 function renderTabs(counts){
   $('tabs').hidden = $('filters').hidden = !!query;
@@ -700,33 +729,207 @@ function renderList(fresh){
   $('more').hidden = tasks.length >= total;
 }
 
-/* show the change at once, save it in the background */
-let saving = 0;
-async function saveJob(t, args, note){
-  const before = Object.assign({}, t);
-  saving++; seq++;                                   // ignore any list request already on its way
-  if (args.p_status) t.status = args.p_status;
-  if (args.p_technician) t.technician = args.p_technician;
-  if (args.p_tech_lead) t.tech_lead = args.p_tech_lead;
-  if (!query && filter === 'Open' && ['Completed','Closed'].includes(t.status)){
+/* ---------- offline: saved lists and waiting updates ---------- */
+const done = s => ['Completed','Closed'].includes(s);
+const myCache = () => { const c = recall('tt-cache'); return c && c.user === me.name ? c : { user: me.name, lists: {} }; };
+function keepList(tb, f, r){
+  const c = myCache();
+  c.lists[tb + '|' + f] = { tasks: r.tasks, total: r.total, at: Date.now() };
+  c.counts = r.counts;
+  remember('tt-cache', c);
+}
+/* technicians and leads: keep the open jobs of every tab, so they are there without signal */
+let prefetched = 0;
+async function prefetch(){
+  if (me.role === 'admin' || Date.now() - prefetched < 600000) return;
+  prefetched = Date.now();
+  const user = me.name;
+  try{
+    for (const [tb] of TABS){
+      let all = [], r;
+      do{
+        r = await call('app_tasks', { p_tab: tb, p_status:'Open', p_search:'', p_offset: all.length });
+        all = all.concat(r.tasks);
+      } while (r.tasks.length && all.length < Math.min(r.total, 300));
+      if (!me || me.name !== user) return;
+      keepList(tb, 'Open', { tasks: all, total: all.length, counts: r.counts });
+    }
+  }catch(e){ prefetched = 0; }
+}
+function showSaved(){
+  const c = myCache(), words = query.toLowerCase();
+  const exact = c.lists[tab + '|' + filter];
+  let list;
+  if (!words && !dateSel && exact) list = exact.tasks;
+  else {
+    const byId = new Map();
+    Object.entries(c.lists).forEach(([k, v]) => { if (words || k.startsWith(tab + '|')) v.tasks.forEach(t => byId.set(t.id, t)); });
+    list = [...byId.values()].filter(t => words ? Object.values(t).join(' ').toLowerCase().includes(words)
+      : filter === 'All' || (filter === 'Open' ? !done(t.status) : t.status === filter));
+    if (dateSel) list = list.filter(t => String(t.date_assigned).slice(0, 10) === dateSel);
+  }
+  list = list.map(t => overlay(Object.assign({}, t)));
+  if (!words && filter === 'Open') list = list.filter(t => !done(t.status));
+  tasks = list; total = list.length;
+  renderTabs(c.counts || {}); renderList();
+  const at = Math.max(0, ...Object.values(c.lists).map(v => v.at));
+  $('count-line').textContent = at ? `No connection. Showing ${total} saved job(s) from ${logTime(at)}.` : 'No connection, and no saved jobs on this phone yet.';
+  netBar();
+}
+
+const queue = () => recall('tt-queue') || [];
+const mine = () => me ? queue().filter(q => q.user === me.name) : [];
+function putItem(item){
+  const list = queue(), i = list.findIndex(q => q.qid === item.qid);
+  if (i < 0) list.push(item); else list[i] = item;
+  try{ localStorage.setItem('tt-queue', JSON.stringify(list)); return true; }catch(e){ return false; }
+}
+const dropItem = id => remember('tt-queue', queue().filter(q => q.qid !== id));
+const FIELDS = { p_status:'status', p_technician:'technician', p_tech_lead:'tech_lead' };
+/* show waiting changes on top of what the server or the saved list says */
+function overlay(t){
+  mine().forEach(q => {
+    if (q.args.p_id === t.id && !q.problem) Object.entries(FIELDS).forEach(([a, f]) => { if (q.args[a]) t[f] = q.args[a]; });
+  });
+  return t;
+}
+function netBar(){
+  const bar = $('net-bar'), list = mine(), bad = list.filter(q => q.problem).length, wait = list.length - bad;
+  const off = !navigator.onLine;
+  bar.hidden = !me || !(off || wait || bad);
+  bar.className = 'net-bar ' + (bad ? 'bad' : 'warn');
+  bar.innerHTML = (off ? 'Offline. ' : '') + (wait ? `${wait} update(s) waiting to send. ` : '') +
+    (bad ? `${bad} update(s) not saved. <button type="button" data-review>Review</button>` : '');
+}
+
+/* show the change at once; the update stays on the phone until the server has it */
+function saveJob(t, args, note){
+  const item = { qid: Date.now() + '-' + Math.random().toString(36).slice(2), user: me.name, at: Date.now(), args: Object.assign({}, args),
+    before: { id: t.id, task_code: t.task_code, status: t.status, technician: t.technician, tech_lead: t.tech_lead, merchant_name: t.merchant_name },
+    late: !navigator.onLine || mine().some(q => q.args.p_id === t.id) };
+  if (!putItem(item)){ toast('NOT saved: the phone storage is full or blocked'); return; }
+  seq++;                                             // ignore any list request already on its way
+  Object.entries(FIELDS).forEach(([a, f]) => { if (args[a]) t[f] = args[a]; });
+  if (!query && filter === 'Open' && done(t.status)){
     const i = tasks.indexOf(t);
     if (i >= 0){ tasks.splice(i, 1); total--; }
   }
-  renderList(); toast('Saving…');
+  renderList(); netBar(); toast(navigator.onLine ? 'Saving…' : 'Saved on this phone. It will be sent later.');
+  flush();
+}
+async function findJob(b){
+  for (let offset = 0; ; ){
+    const r = await call('app_tasks', { p_tab: tab, p_status:'All', p_search: b.task_code, p_offset: offset });
+    const t = r.tasks.find(x => x.id === b.id);
+    offset += r.tasks.length;
+    if (t || !r.tasks.length || offset >= r.total) return t;
+  }
+}
+let flushing = false;
+async function flush(){
+  if (flushing || !me || !navigator.onLine) return netBar();
+  flushing = true;
+  let sent = 0;
   try{
-    const r = await call('app_update', args);
-    if (r.error) throw new Error(r.error);
-    toast('✓ Saved: ' + (before.merchant_name || before.task_code));
-  }catch(e){
-    if (me){
-      toast('NOT saved: ' + (before.merchant_name || before.task_code) + '. ' + e.message);
-      if (note && $('modal-bg').style.display !== 'flex'){   // give the typed note back
-        openTask(before); $('m-note').value = note; $('modal-msg').textContent = 'Not saved: ' + e.message;
+    let item;
+    while (me && (item = mine().find(q => !q.problem))){
+      const b = item.before, args = Object.assign({}, item.args), name = b.merchant_name || b.task_code;
+      try{
+        if (item.late){
+          // it is old news: send only what was really changed, and do not undo someone else's change
+          Object.entries(FIELDS).forEach(([a, f]) => { if (args[a] === b[f]) args[a] = ''; });
+          const now = await findJob(b);
+          if (!me) break;
+          if (!now && !item.force){ item.problem = 'This job is no longer in your list.'; putItem(item); continue; }
+          if (now){
+            const same = Object.entries(FIELDS).every(([a, f]) => !args[a] || now[f] === args[a]);
+            const hasNote = !args.p_note || String(now.notes || '').includes(args.p_note);
+            if (item.tried && same && hasNote){ dropItem(item.qid); sent++; continue; }   // it did arrive the first time
+            const clash = Object.entries(FIELDS).find(([a, f]) => args[a] && now[f] !== b[f] && now[f] !== args[a]);
+            if (clash && !item.force){ item.problem = `Someone else changed it to "${now[clash[1]] || 'blank'}" in the meantime.`; putItem(item); continue; }
+            if (item.tried && args.p_note && hasNote) args.p_note = '';
+          }
+          if (args.p_note !== '' || !item.args.p_note) args.p_note = ((args.p_note || '') + ` [done offline ${logTime(item.at)}]`).trim();
+        }
+        item.tried = true; putItem(item);
+        const r = await call('app_update', args);
+        if (r.error) throw new Error(r.error);
+        dropItem(item.qid); sent++; toast('✓ Saved: ' + name);
+      }catch(e){
+        if (!me) break;                              // logged out: keep it for the next log in
+        if (e.offline){ item.late = true; putItem(item); toast('No connection. Kept on this phone.'); break; }
+        if (item.late){ item.problem = e.message; putItem(item); continue; }
+        dropItem(item.qid);
+        toast('NOT saved: ' + name + '. ' + e.message);
+        if (item.args.p_note && $('modal-bg').style.display !== 'flex'){   // give the typed note back
+          openTask(Object.assign({}, b)); $('m-note').value = item.args.p_note; $('modal-msg').textContent = 'Not saved: ' + e.message;
+        }
+        sent++;
       }
     }
-  }
-  if (!--saving && me) loadTasks(false);             // then take the server's version
+  } finally { flushing = false; }
+  netBar();
+  if (sent && me) loadTasks(false);                  // then take the server's version
 }
+function review(){
+  const bad = mine().filter(q => q.problem);
+  if (!bad.length) return closeModal();
+  openModal(`<h2>Updates not saved</h2>` + bad.map(q => `<div class="log-row"><b>${esc(q.before.merchant_name || q.before.task_code)}</b>
+    <div>${esc([q.args.p_status, q.args.p_note].filter(Boolean).join(' · '))}</div>
+    <div class="when">${logTime(q.at)} · ${esc(q.problem)}</div>
+    <button type="button" class="ghost" data-retry="${q.qid}">Send anyway</button>
+    <button type="button" class="ghost" data-discard="${q.qid}">Discard</button></div>`).join('') +
+    `<button type="button" class="ghost" data-close>Close</button>`);
+}
+
+/* ---------- Sheet sync status (office only) ---------- */
+async function syncStatus(){
+  const bar = $('sync-bar');
+  if (!me || me.role !== 'admin') return bar.hidden = true;
+  try{
+    const s = await call('app_sync_status');
+    if (!me) return;
+    const mins = s.last_ok ? Math.floor((Date.now() - new Date(s.last_ok)) / 60000) : null;
+    const failed = s.error_at && (!s.last_ok || new Date(s.error_at) > new Date(s.last_ok));
+    const ago = mins == null ? 'never' : mins < 1 ? 'just now' : mins < 120 ? mins + ' min ago' : logTime(s.last_ok);
+    const bad = failed || mins == null || mins > 15;
+    bar.hidden = false; bar.className = 'net-bar' + (bad ? ' bad' : '');
+    bar.textContent = bad ? `⚠ Sheet sync problem. Last good sync: ${ago}.${failed ? ' ' + s.last_error : ''}` : `Sheet last synced ${ago}`;
+  }catch(e){ if (!e.offline) bar.hidden = true; }
+}
+
+/* ---------- install to home screen, notifications ---------- */
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let installEvent = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; $('install-btn').hidden = false; });
+$('install-btn').hidden = !(isIOS && !installed);
+$('install-btn').onclick = async () => {
+  if (installEvent){ installEvent.prompt(); installEvent = null; $('install-btn').hidden = true; return; }
+  openModal(`<h2>Add to home screen</h2><div class="addr">In Safari, tap the Share button, then "Add to Home Screen". Open the app from the new icon.</div><button type="button" class="ghost" data-close>Close</button>`);
+};
+async function subscribe(){
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: key });
+  await call('app_push_save', { p_sub: sub.toJSON() });
+}
+function startAlerts(){
+  const on = canPush && Notification.permission === 'granted' && listed('tt-alerts', me.name);
+  $('alert-btn').hidden = !canPush; $('alert-btn').textContent = on ? 'Alerts on' : 'Alerts';
+  if (on) subscribe().catch(() => {});
+}
+function stopAlerts(){                                // the next person on this phone must not get them
+  if (canPush) navigator.serviceWorker.ready.then(r => r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(() => {});
+}
+$('alert-btn').onclick = async () => {
+  try{
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications are blocked in your browser settings');
+    await subscribe(); addTo('tt-alerts', me.name); $('alert-btn').textContent = 'Alerts on'; toast('✓ You will be told about new jobs');
+  }catch(e){ toast('Could not turn on alerts: ' + e.message); }
+};
 
 /* two taps on the card: the first asks, the second saves */
 async function quickDone(btn){
@@ -1250,7 +1453,10 @@ $('login-name').onchange = () => { showError(''); loginLayout(); prepareBio(); }
 $('use-pin').onclick = () => { $('pin-box').hidden = false; $('use-pin').hidden = true; $('login-pin').focus(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') prepareBio(); });
 $('login-pin').onkeydown = e => { if (e.key === 'Enter') login(); };
-$('logout-btn').onclick = () => { call('app_logout').catch(()=>{}); signOut(); };
+$('logout-btn').onclick = () => {
+  if (mine().length && !confirm('Some updates are not sent yet. They stay on this phone and are sent when you log in again. You need signal to log in. Log out?')) return;
+  call('app_logout').catch(()=>{}); signOut();
+};
 $('pin-btn').onclick = changePin;
 $('add-person').onclick = () => editPerson(null);
 $('more').onclick = () => loadTasks(true);
@@ -1259,6 +1465,9 @@ $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() =
 document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
   let el;
+  if (q('[data-review]')) return review();
+  if ((el = q('[data-retry]'))){ const i = mine().find(x => x.qid === el.dataset.retry); if (i){ delete i.problem; i.force = i.late = true; putItem(i); } closeModal(); return flush(); }
+  if ((el = q('[data-discard]'))){ dropItem(el.dataset.discard); netBar(); review(); return loadTasks(false); }
   if ((el = q('[data-view]'))) return show(el.dataset.view);
   if ((el = q('[data-bk]'))) return backupAction(el);
   if ((el = q('[data-logtype]'))){ logType = el.dataset.logtype; return loadLog(false); }
@@ -1286,12 +1495,14 @@ $('date-clear').onclick = () => setDate('');
 
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
-  if (!me || saving || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
+  if (!me || flushing || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
+  flush(); syncStatus();
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
   if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
 setInterval(refresh, 30000);
-window.addEventListener('beforeunload', e => { if (saving) e.preventDefault(); });
+window.addEventListener('online', () => { netBar(); flush(); if (me && view === 'jobs') loadTasks(false); });
+window.addEventListener('offline', netBar);
 document.addEventListener('visibilitychange', refresh);
 
 Promise.all([loadNames(), initBio()]).then(() => {
