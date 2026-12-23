@@ -425,8 +425,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   /* ---------- dark, sunlight and large text ---------- */
   :root[data-theme=dark]{
     color-scheme:dark;
-    --card:#18232E; --card-2:#1D2A36; --paper:#0E161E; --ink:#E8EEF3; --line:#2E3E4C;
-    --navy:#A9D0F0; --navy-2:#BCD6EC; --grey:#9AA8B5; --grey-bg:#24323F;
+    --card:#1A2733; --card-2:#202F3D; --paper:#0E161E; --ink:#F5F8FB; --line:#3D5264;
+    --navy:#BFE0FA; --navy-2:#DCEBF8; --grey:#C2CFDA; --grey-bg:#293A49;
     --amber:#F0A848; --amber-bg:#3D2C12; --green:#5FCB92; --green-bg:#14362A; --blue:#7DB5F0; --blue-bg:#17304A;
     --workshop:#BBA2F0; --workshop-bg:#2C2345; --escalate:#FF8A80; --escalate-bg:#44201E;
   }
@@ -441,6 +441,39 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   :root[data-theme=sun] :is(.meta, .bottom, .ref-row, .status-chip, .count-line, .sub){font-weight:700;}
   :root[data-text=large] :is(main, #login-screen, .net-bar){zoom:1.18;}
   :root[data-text=large] #modal{zoom:1.15; max-height:76dvh;}
+  :root[data-theme=dark] :is(input, textarea)::placeholder{color:#A9B8C6; opacity:1;}
+  :root[data-theme=dark] :is(.meta, .bottom, .ref-row, .count-line, .sub, .when, .dash-hint, .addr){font-size:13px;}
+  :root[data-theme=dark] :is(.stat-tile .label, table.dash-table th, header.app .nav button){font-size:11.5px;}
+  :root[data-theme=dark] header.app .who{opacity:.95;}
+
+  /* ---------- scrollbars ---------- */
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:rgba(120,140,160,.4); border-radius:8px;}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(120,140,160,.7);}
+  ::-webkit-scrollbar-button{display:none;}
+  @supports not selector(::-webkit-scrollbar){ *{scrollbar-width:thin; scrollbar-color:rgba(120,140,160,.45) transparent;} }
+  /* rows of tabs and filters: swipe on a phone with no bar; wrap onto new lines with a mouse */
+  .tabs, .filters{scrollbar-width:none;}
+  .tabs::-webkit-scrollbar, .filters::-webkit-scrollbar{display:none;}
+  @media (hover:hover) and (pointer:fine){ .tabs, .filters{flex-wrap:wrap; overflow:visible;} }
+
+  /* ---------- date picker ---------- */
+  .date-btn{flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:11px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); font-size:14.5px; font-weight:600; cursor:pointer; white-space:nowrap;}
+  .date-btn.none{color:var(--grey); font-weight:400;}
+  .date-btn svg{width:17px; height:17px; flex:0 0 auto; fill:none; stroke:var(--amber); stroke-width:2; stroke-linecap:round;}
+  .date-bar .date-btn{flex:1; padding:11px 12px; border-radius:12px;}
+  .cal-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;}
+  .cal-head b{font-size:16px; color:var(--navy);}
+  .cal-head button{width:40px; height:40px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:20px; cursor:pointer;}
+  .cal{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center;}
+  .cal span{font-size:11px; font-weight:700; color:var(--grey); padding:4px 0;}
+  .cal button{aspect-ratio:1; border:none; border-radius:50%; background:transparent; color:var(--ink); font-size:14.5px; cursor:pointer; padding:0;}
+  .cal button:hover{background:var(--grey-bg);}
+  .cal button.today{box-shadow:inset 0 0 0 2px var(--amber);}
+  .cal button.on{background:var(--amber); color:#fff; font-weight:700;}
+  .cal-quick{display:flex; gap:8px; margin-top:14px;}
+  .cal-quick button{flex:1; padding:11px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-weight:600; cursor:pointer;}
   @media (prefers-reduced-motion:reduce){ *{animation:none !important; transition:none !important;} }
 </style>
 </head>
@@ -1654,6 +1687,51 @@ function openLook(){
   });
 }
 $('look-btn').onclick = $('login-look').onclick = openLook;
+
+/* ---------- date picker: a button and our own calendar instead of the browser's date box ---------- */
+const CAL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>';
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function datePicker(input, title){
+  const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.id = input.id + '-btn';
+  const paint = () => {
+    const v = real.get.call(input);
+    btn.className = 'date-btn' + (v ? '' : ' none');
+    btn.innerHTML = CAL_ICON + (v ? new Date(v + 'T00:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : 'Any date');
+  };
+  // the rest of the app still reads and writes input.value
+  Object.defineProperty(input, 'value', { get(){ return real.get.call(this); }, set(v){ real.set.call(this, v); paint(); } });
+  input.hidden = true; input.after(btn); paint();
+  btn.onclick = () => openCalendar(input, title);
+}
+function openCalendar(input, title){
+  const today = colomboDay();
+  let month = new Date((input.value || today).slice(0, 7) + '-01T00:00:00');
+  const pick = v => { input.value = v; closeModal(); input.dispatchEvent(new Event('change')); };
+  const draw = () => {
+    const y = month.getFullYear(), m = month.getMonth(), blank = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    let cells = ['Mo','Tu','We','Th','Fr','Sa','Su'].map(d => `<span>${d}</span>`).join('') + '<span></span>'.repeat(blank);
+    for (let d = 1; d <= days; d++){
+      const v = iso(new Date(y, m, d));
+      cells += `<button type="button" data-day="${v}" class="${v === today ? 'today ' : ''}${v === input.value ? 'on' : ''}">${d}</button>`;
+    }
+    openModal(`<h2>${title}</h2><div class="cal-head"><button type="button" data-step="-1" aria-label="Previous month">‹</button>
+      <b>${month.toLocaleDateString('en-GB', { month:'long', year:'numeric' })}</b><button type="button" data-step="1" aria-label="Next month">›</button></div>
+      <div class="cal">${cells}</div>
+      <div class="cal-quick"><button type="button" data-q="0">Today</button><button type="button" data-q="1">Yesterday</button><button type="button" data-q="clear">Clear</button></div>`);
+    $('modal').querySelectorAll('[data-step]').forEach(b => b.onclick = () => { month = new Date(y, m + Number(b.dataset.step), 1); draw(); });
+    $('modal').querySelectorAll('[data-day]').forEach(b => b.onclick = () => pick(b.dataset.day));
+    $('modal').querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+      if (b.dataset.q === 'clear') return pick('');
+      const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - Number(b.dataset.q)); pick(iso(d));
+    });
+  };
+  draw();
+}
+datePicker($('date-pick'), 'Show jobs of a date');
+datePicker($('log-from'), 'From date');
+datePicker($('log-to'), 'To date');
 
 /* ---------- events ---------- */
 $('login-btn').onclick = login;
