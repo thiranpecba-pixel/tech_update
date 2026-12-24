@@ -383,6 +383,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .past{margin:10px 0; padding:9px 11px; border-radius:8px; background:var(--amber-bg); font-size:12.5px;}
   #toast{width:max-content;}
   #toast button{margin-left:14px; border:none; background:var(--card); color:var(--navy); border-radius:16px; padding:6px 14px; font-weight:700; cursor:pointer;}
+  button.ghost:disabled{opacity:.45; cursor:default;}
+  .meter{height:14px; border-radius:8px; background:var(--grey-bg); overflow:hidden; margin:8px 0;}
+  .meter div{height:100%; border-radius:8px; background:var(--green); transition:width .8s;}
+  .meter.warn div{background:var(--amber);} .meter.bad div{background:var(--escalate);}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -517,6 +521,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   </header>
   <div class="net-bar" id="net-bar" hidden></div>
   <div class="net-bar" id="sync-bar" hidden></div>
+  <div class="net-bar" id="store-bar" hidden></div>
 
   <main id="view-jobs">
     <div class="search-bar"><input type="text" id="search" placeholder="Search merchant, TID, location, technician…" autocomplete="off" style="padding-left:12px"></div>
@@ -556,6 +561,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   </main>
 
   <main id="view-backup" hidden>
+    <div id="bk-store"></div>
     <div id="bk-msg" class="count-line"></div>
     <div id="bk-body"></div>
   </main>
@@ -659,7 +665,8 @@ async function login(){
 }
 function signOut(){
   visit(false); stopAlerts(); try{ localStorage.removeItem('tt-cache'); }catch(e){}
-  $('net-bar').hidden = $('sync-bar').hidden = true;
+  $('net-bar').hidden = $('sync-bar').hidden = $('store-bar').hidden = true;
+  $('bk-store').innerHTML = ''; storeAt = 0;
   me = null; store.set(null); closeModal(); tasks = []; query = ''; $('search').value = '';
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   locData = null; locPicked.clear(); $('loc-list').innerHTML = ''; $('loc-msg').textContent = ''; $('loc-search').value = '';
@@ -687,7 +694,7 @@ function start(){
   dateSel = ''; $('date-pick').value = ''; $('date-clear').hidden = true;
   $('date-bar').hidden = !canFilterDates();
   show('jobs', true);
-  netBar(); flush(); syncStatus(); startAlerts();
+  netBar(); flush(); syncStatus(); storageStatus(true); startAlerts();
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
@@ -1045,6 +1052,32 @@ async function syncStatus(){
     bar.hidden = false; bar.className = 'net-bar' + (bad ? ' bad' : '');
     bar.textContent = bad ? `⚠ Sheet sync problem. Last good sync: ${ago}.${failed ? ' ' + s.last_error : ''}` : `Sheet last synced ${ago}`;
   }catch(e){ if (!e.offline) bar.hidden = true; }
+}
+
+/* ---------- storage and nightly backup (office only) ---------- */
+let storeAt = 0;
+async function storageStatus(now){
+  if (!me || me.role !== 'admin' || (!now && Date.now() - storeAt < 600000)) return;
+  storeAt = Date.now();
+  try{
+    const d = await call('app_storage');
+    if (!me) return;
+    const pct = 100 * d.used / d.limit, mb = b => (b / 1048576).toFixed(0) + ' MB';
+    const old = !d.last_backup || Date.now() - new Date(d.last_backup) > 26 * 3600000;
+    const warn = [pct >= 80 && `Storage ${Math.round(pct)}% full.`, old && 'No backup in the last day.'].filter(Boolean).join(' ');
+    $('store-bar').hidden = !warn; $('store-bar').className = 'net-bar bad'; $('store-bar').textContent = '⚠ ' + warn;
+    $('bk-store').innerHTML = `<div class="dash-card"><div class="dash-section-title">Storage</div>
+      <div class="meter ${pct >= 90 ? 'bad' : pct >= 80 ? 'warn' : ''}"><div style="width:${Math.min(100, pct)}%"></div></div>
+      <div><b>${mb(d.used)} used</b>, ${mb(Math.max(0, d.limit - d.used))} left of ${mb(d.limit)}</div>
+      <div class="count-line">Last backup to Google Drive: ${d.last_backup ? logTime(d.last_backup) : 'never'}</div>
+      <button type="button" class="ghost" id="purge-btn" ${d.removable && !old ? '' : 'disabled'}>Free up space (${d.removable} old deleted job${d.removable === 1 ? '' : 's'})</button></div>`;
+    $('purge-btn').onclick = async () => {
+      if (!confirm(`Remove ${d.removable} deleted job(s) for good?\n\nThey can no longer be restored in the app. Copies stay in Google Drive.`)) return;
+      $('purge-btn').disabled = true;
+      try{ const n = await call('app_purge_archive'); toast(`✓ Removed ${n} job(s)`); loadBackup(); }
+      catch(e){ toast('Not removed: ' + e.message); }
+    };
+  }catch(e){}
 }
 
 /* ---------- install to home screen, notifications ---------- */
@@ -1552,6 +1585,7 @@ let bkBusy = false;
 const monthName = m => m === '0000-00' ? 'No date' : new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month:'long', year:'numeric' });
 async function loadBackup(){
   if (bkBusy) return;
+  storageStatus(true);
   try{
     const d = await call('app_archive_summary');
     const table = (title, hint, list, archived) => `<div class="dash-card"><div class="dash-section-title">${title}</div><div class="dash-hint">${hint}</div>
@@ -1808,7 +1842,7 @@ document.addEventListener('visibilitychange', () => {
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
   if (!me || flushing || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
-  flush(); syncStatus();
+  flush(); syncStatus(); storageStatus();
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
   if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
