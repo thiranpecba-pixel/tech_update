@@ -387,6 +387,20 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .meter{height:14px; border-radius:8px; background:var(--grey-bg); overflow:hidden; margin:8px 0;}
   .meter div{height:100%; border-radius:8px; background:var(--green); transition:width .8s;}
   .meter.warn div{background:var(--amber);} .meter.bad div{background:var(--escalate);}
+  .tags{display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;}
+  .tags span{font-size:11px; font-weight:700; padding:3px 8px; border-radius:12px; text-transform:uppercase;}
+  .tag-Urgent{background:var(--escalate-bg); color:var(--escalate);} .tag-High{background:var(--amber-bg); color:var(--ink); box-shadow:inset 0 0 0 1px var(--amber);} .tag-due{background:var(--blue-bg); color:var(--blue);}
+  .due-row{display:flex; gap:8px;} .due-row > *{flex:1; min-width:0;}
+  input[type=date], input[type=number]{width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-family:inherit; font-size:15px;}
+  .rule{display:grid; grid-template-columns:1fr 1fr 70px 100px 36px; gap:6px; margin-bottom:8px;}
+  @media (max-width:560px){ .rule{grid-template-columns:minmax(0,1.6fr) 58px minmax(0,1fr) 32px; padding-bottom:8px; border-bottom:1px solid var(--line);} .rule .r-bank{grid-column:1 / -1;} }
+  .rule input[type=number]{padding-left:6px; padding-right:4px;}
+  .r-del, .lv-del{border:1px solid var(--line); background:var(--card); color:var(--escalate); border-radius:8px; cursor:pointer;}
+  .lv-del{float:right; padding:4px 10px;}
+  #sg-canvas{width:100%; margin-top:8px; background:#fff; border:2px dashed var(--line); border-radius:10px; touch-action:none;}
+  .sig{display:block; max-width:100%; height:70px; margin-top:6px; background:#fff; border-radius:8px;}
+  header.app button{white-space:nowrap;}
+  @media (max-width:390px){ header.app button{padding-left:9px; padding-right:9px; font-size:12px;} }
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -514,6 +528,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
     <div class="tools">
       <button id="install-btn" hidden>Install</button>
       <button id="alert-btn" hidden>Alerts</button>
+      <button id="leave-btn" hidden>Leave</button>
       <button id="look-btn">Display</button>
       <button id="pin-btn">PIN</button>
       <button id="logout-btn">Log out</button>
@@ -541,6 +556,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
 
   <main id="view-people" hidden>
     <button class="primary" id="add-person" style="margin:0 0 14px">Add person</button>
+    <button class="ghost" id="rules-btn" style="margin:0 0 14px">Due date rules</button>
     <div id="people"></div>
   </main>
 
@@ -695,6 +711,8 @@ function start(){
   $('date-bar').hidden = !canFilterDates();
   show('jobs', true);
   netBar(); flush(); syncStatus(); storageStatus(true); startAlerts();
+  $('leave-btn').hidden = me.role === 'tech';
+  loadLeaves().then(() => { if (me && tasks.length) renderList(); });
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
@@ -825,9 +843,9 @@ async function loadTasks(append, pickTab){
 function renderTabs(counts){
   $('tabs').hidden = $('filters').hidden = !!query;
   $('tabs').innerHTML = TABS.map(([k,l]) => `<button data-tab="${k}" class="${k===tab?'active':''}"><span>${l}</span><span class="count">${counts[k]||0}</span></button>`).join('');
-  const f = ['Open','Unassigned','Pending','Need Workshop Attention','Need Further Attention','Completed','Closed','All'];
+  const f = ['Open','Due','Unassigned','Pending','Need Workshop Attention','Need Further Attention','Completed','Closed','All'];
   if (me.role === 'admin') f.splice(1, 0, 'No tech lead');
-  $('filters').innerHTML = f.map(s => `<button data-filter="${s}" class="${s===filter?'active':''}">${s}</button>`).join('');
+  $('filters').innerHTML = f.map(s => `<button data-filter="${s}" class="${s===filter?'active':''}">${s === 'Due' ? '⏰ Urgent / Due' : s}</button>`).join('');
 }
 function refOf(t){
   if (t.sub_category === 'Service Agreement') return t.serial ? ['Serial', t.serial] : ['SA No', t.ref_no];
@@ -848,6 +866,7 @@ function renderList(fresh){
         <span class="status-chip status-${esc(t.status.replace(/\s+/g,''))}">${esc(t.status)}</span></div>
       ${value ? `<div class="ref-row"><span class="ref-label">${label}:</span><span class="ref-value">${esc(value)}</span>
         <button type="button" class="copy-btn" data-copy="${esc(value)}" title="Copy" style="width:auto;padding:0 6px;font-size:11px">Copy</button></div>` : ''}
+      ${dueTags(t)}
       <div class="bottom"><span>${esc(t.task_code)}${t.technician ? ' · ' + esc(t.technician) : ''}</span>
         <span class="${t.delay_days > 3 ? 'delay-flag' : ''}">${t.delay_days == null ? '' : t.delay_days + (t.delay_days > 3 ? 'd overdue' : 'd')}</span></div>
       ${t.technician && !['Completed','Closed'].includes(t.status) ? `<button type="button" class="done-btn" data-done="${i}">✓ Mark completed</button>` : ''}
@@ -893,7 +912,7 @@ function showSaved(){
     const byId = new Map();
     Object.entries(c.lists).forEach(([k, v]) => { if (words || k.startsWith(tab + '|')) v.tasks.forEach(t => byId.set(t.id, t)); });
     list = [...byId.values()].filter(t => words ? Object.values(t).join(' ').toLowerCase().includes(words)
-      : filter === 'All' || (filter === 'Open' ? !done(t.status) : t.status === filter));
+      : filter === 'All' || (filter === 'Open' ? !done(t.status) : filter === 'Due' ? !done(t.status) && (t.priority === 'Urgent' || (t.due_date && t.due_date <= colomboDay())) : t.status === filter));
     if (dateSel) list = list.filter(t => String(t.date_assigned).slice(0, 10) === dateSel);
   }
   list = list.map(t => overlay(Object.assign({}, t)));
@@ -931,10 +950,11 @@ function netBar(){
 }
 
 /* show the change at once; the update stays on the phone until the server has it */
-function saveJob(t, args, note){
+function saveJob(t, args, note, sign){
   const item = { qid: Date.now() + '-' + Math.random().toString(36).slice(2), user: me.name, at: Date.now(), args: Object.assign({}, args),
     before: { id: t.id, task_code: t.task_code, status: t.status, technician: t.technician, tech_lead: t.tech_lead, merchant_name: t.merchant_name },
     late: !navigator.onLine || mine().some(q => q.args.p_id === t.id) };
+  if (sign) item.sign = Object.assign({ p_id: String(t.id) }, sign);
   if (!putItem(item)){ toast('NOT saved: the phone storage is full or blocked'); return; }
   seq++;                                             // ignore any list request already on its way
   if (args.p_status === 'Completed' && t.status !== 'Completed') celebrate(t);
@@ -1006,6 +1026,9 @@ async function flush(){
             if (item.tried && args.p_note && hasNote) args.p_note = '';
           }
           if (args.p_note !== '' || !item.args.p_note) args.p_note = ((args.p_note || '') + ` [done offline ${logTime(item.at)}]`).trim();
+        }
+        if (item.sign){                              // kept with the update, so it also works without signal
+          await call('app_sign', item.sign); delete item.sign; putItem(item);
         }
         item.tried = true; putItem(item);
         const r = await call('app_update', args);
@@ -1177,6 +1200,99 @@ document.addEventListener('pointerdown', e => {
   b.style.overflow = 'hidden'; b.appendChild(dot); setTimeout(() => dot.remove(), 500);
 });
 
+/* ---------- priority and due date ---------- */
+const dayText = d => new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day:'numeric', month:'short' });
+function dueTags(t){
+  let out = t.priority === 'Urgent' || t.priority === 'High' ? `<span class="tag-${t.priority}">${t.priority}</span>` : '';
+  if (t.due_date && !done(t.status)){
+    const late = String(t.due_date).slice(0, 10) < colomboDay();
+    out += `<span class="${late ? 'tag-Urgent' : 'tag-due'}">${late ? 'Past due ' : 'Due '}${dayText(t.due_date)}</span>`;
+  }
+  if (t.technician && !done(t.status) && onLeave(t.technician)) out += '<span class="tag-High">Technician on leave</span>';
+  return out ? `<div class="tags">${out}</div>` : '';
+}
+async function openRules(){
+  let rules;
+  try{ rules = await call('app_rules'); }catch(e){ return toast(e.message); }
+  const TYPES = [['','Any job type'],['New Installation','New Installation'],['Field Visit','Field Visit'],['Field Transfer','Field Transfer'],['Breakdown','Breakdown'],['Service Agreement','Service Agreement']];
+  const line = r => `<div class="rule"><input type="text" class="r-bank" placeholder="Any bank / customer" value="${esc(r.bank)}">
+    <select class="r-type">${TYPES.map(([v, l]) => `<option value="${v}" ${v === r.sub_category ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <input type="number" class="r-days" min="0" max="365" placeholder="Days" value="${r.days ?? ''}">
+    <select class="r-pri">${['Normal','High','Urgent'].map(p => `<option ${p === r.priority ? 'selected' : ''}>${p}</option>`).join('')}</select>
+    <button type="button" class="r-del" aria-label="Remove rule">×</button></div>`;
+  openModal(`<h2>Due date rules</h2><div class="addr">Days are counted from the assigned date. The most exact rule wins.</div>
+    <div id="rules">${(rules.length ? rules : [{ bank:'', sub_category:'Breakdown', priority:'High' }]).map(line).join('')}</div>
+    <button type="button" class="ghost" id="r-add">Add a rule</button>
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save rules</button></div><div id="modal-msg"></div>`);
+  const wire = () => $('modal').querySelectorAll('.r-del').forEach(b => b.onclick = () => b.parentElement.remove());
+  wire();
+  $('r-add').onclick = () => { $('rules').insertAdjacentHTML('beforeend', line({ bank:'', sub_category:'', priority:'Normal' })); wire(); };
+  $('save-btn').onclick = async () => {
+    const list = [...$('modal').querySelectorAll('.rule')].filter(r => r.querySelector('.r-days').value !== '').map(r => ({
+      bank: r.querySelector('.r-bank').value, sub_category: r.querySelector('.r-type').value,
+      days: Number(r.querySelector('.r-days').value), priority: r.querySelector('.r-pri').value }));
+    $('modal-msg').textContent = 'Saving…';
+    try{ const n = await call('app_save_rules', { p_rules: list }); closeModal(); toast(`✓ Rules saved. ${n} open job(s) updated`); }
+    catch(e){ $('modal-msg').textContent = e.message; }
+  };
+}
+function dueEditor(t){
+  if (me.role === 'tech') return row('Priority', t.priority) + row('Due', t.due_date && dayText(t.due_date));
+  return `<label>Priority and due date</label><div class="due-row"><select id="m-pri">${['Normal','High','Urgent'].map(p => `<option ${p === (t.priority || 'Normal') ? 'selected' : ''}>${p}</option>`).join('')}</select>
+    <input type="date" id="m-due" value="${String(t.due_date || '').slice(0, 10)}"></div>`;
+}
+
+/* ---------- technician leave ---------- */
+let leaveList = [];
+const onLeave = (name, day = colomboDay()) => leaveList.find(l => l.name === name && l.from <= day && l.to >= day);
+async function loadLeaves(){
+  try{ const list = await call('app_leaves'); if (me){ leaveList = list; remember('tt-leaves', list); } }
+  catch(e){ leaveList = recall('tt-leaves') || []; }
+}
+function openLeave(){
+  const mayMark = names.filter(n => n.role === 'tech' || (me.role === 'admin' && n.role === 'lead')).map(n => n.name);
+  openModal(`<h2>Leave</h2><label>Who</label><select id="lv-name">${opts(mayMark, '', 'Choose…')}</select>
+    <div class="due-row"><div><label>From</label><input type="date" id="lv-from" value="${colomboDay()}"></div><div><label>To</label><input type="date" id="lv-to" value="${colomboDay()}"></div></div>
+    ${me.role === 'lead' ? '<div class="addr">You can mark your own technicians.</div>' : ''}
+    <button type="button" class="primary" id="lv-add">Mark on leave</button><div id="modal-msg"></div>
+    <label>Now and coming</label>${leaveList.map(l => `<div class="log-row"><b>${esc(l.name)}</b> · ${dayText(l.from)}${l.to !== l.from ? ' to ' + dayText(l.to) : ''}
+      <button type="button" class="lv-del" data-lv="${l.id}">Remove</button></div>`).join('') || '<div class="count-line">Nobody.</div>'}
+    <button type="button" class="ghost" data-close>Close</button>`);
+  const change = async (fn, args) => {
+    try{ await call(fn, args); await loadLeaves(); openLeave(); renderList(); }
+    catch(e){ $('modal-msg').textContent = e.message; }
+  };
+  $('lv-add').onclick = () => $('lv-name').value ? change('app_add_leave', { p_name: $('lv-name').value, p_from: $('lv-from').value, p_to: $('lv-to').value })
+    : ($('modal-msg').textContent = 'Choose a person first.');
+  $('modal').querySelectorAll('[data-lv]').forEach(b => b.onclick = () => change('app_del_leave', { p_id: Number(b.dataset.lv) }));
+}
+
+/* ---------- customer sign-off (optional) ---------- */
+function signBox(t){
+  const box = $('m-sign');
+  box.innerHTML = `<button type="button" class="ghost" id="sg-open">✍ Customer sign-off (optional)</button><div id="sg-old" class="count-line"></div>
+    <div id="sg-pad" hidden><input type="text" id="sg-name" placeholder="Customer name" maxlength="100"><canvas id="sg-canvas" width="400" height="150"></canvas>
+    <button type="button" class="link" id="sg-clear">Clear signature</button></div>`;
+  const canvas = $('sg-canvas'), g = canvas.getContext('2d');
+  let drawing = false;
+  const at = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height]; };
+  canvas.onpointerdown = e => { drawing = true; canvas.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...at(e)); };
+  canvas.onpointermove = e => { if (!drawing) return; g.lineWidth = 2.5; g.lineCap = 'round'; g.strokeStyle = '#10233A'; g.lineTo(...at(e)); g.stroke(); canvas.dataset.signed = '1'; };
+  canvas.onpointerup = canvas.onpointercancel = () => drawing = false;
+  $('sg-clear').onclick = () => { g.clearRect(0, 0, canvas.width, canvas.height); delete canvas.dataset.signed; };
+  $('sg-open').onclick = () => { $('sg-pad').hidden = !$('sg-pad').hidden; };
+  const old = $('sg-old');
+  if (navigator.onLine) call('app_signoff', { p_id: String(t.id) }).then(s => {
+    if (s) old.innerHTML = `Signed: <b>${esc(s.customer || '(no name)')}</b> · ${logTime(s.at)}${s.signature && s.signature.startsWith('data:image/png;base64,') ? `<img class="sig" alt="Customer signature" src="${esc(s.signature)}">` : ''}`;
+  }).catch(() => {});
+}
+function readSign(){
+  const canvas = $('sg-canvas');
+  if (!canvas) return null;
+  const customer = $('sg-name').value.trim(), signature = canvas.dataset.signed ? canvas.toDataURL('image/png') : '';
+  return customer || signature ? { p_customer: customer, p_signature: signature } : null;
+}
+
 /* ---------- update a job ---------- */
 function openModal(html){
   $('modal').innerHTML = html; $('modal-bg').style.display = 'flex';
@@ -1203,8 +1319,10 @@ function openTask(t){
     ${row('Tech Lead', t.tech_lead || '—')}${row('Technician', t.technician || 'Unassigned')}
     ${me.role === 'admin' ? `<label>Tech lead</label><select id="m-lead">${opts(leads, t.tech_lead, 'Choose tech lead…')}</select>` : ''}
     ${me.role !== 'tech' ? `<label>Technician</label><select id="m-tech">${opts(me.role==='admin' ? techs.concat(leads) : techs, t.technician, 'Choose technician…')}</select>` : ''}
+    ${dueEditor(t)}
     <label>Status</label><div class="status-options">${SET_STATUSES.map(s => `<button type="button" data-status="${s}" class="${s===t.status?'selected':''}">${s}</button>`).join('')}</div>
     ${t.notes ? `<div class="notes-old">${esc(t.notes)}</div>` : ''}
+    <div id="m-sign"></div>
     <label>Add a note</label><div class="quick">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
     <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save update</button></div>
     <div id="modal-msg"></div>
@@ -1213,6 +1331,10 @@ function openTask(t){
     const n = $('m-note'); n.value = (n.value.trim() ? n.value.trim() + '. ' : '') + b.dataset.quick;
   });
   showPast(t);
+  signBox(t);
+  if ($('m-tech')){
+    $('m-tech').querySelectorAll('option').forEach(o => { if (o.value && onLeave(o.value)) o.textContent = o.value + ' (on leave)'; });
+  }
   if (me.role === 'admin'){
     const box = $('m-log');                          // stays tied to this job if another is opened
     call('app_job_log', { p_id: String(t.id) })
@@ -1231,7 +1353,15 @@ function openTask(t){
     }
     const args = { p_id: t.id, p_status: status,
       p_technician: $('m-tech') ? $('m-tech').value : '', p_tech_lead: $('m-lead') ? $('m-lead').value : '', p_note: note };
-    closeModal(); saveJob(t, args, note);
+    const tech = args.p_technician;
+    if (tech && tech !== t.technician && onLeave(tech) && !confirm(`${tech} is on leave today. Assign anyway?`)) return;
+    if ($('m-pri') && ($('m-pri').value !== (t.priority || 'Normal') || $('m-due').value !== String(t.due_date || '').slice(0, 10))){
+      const due = { p_id: String(t.id), p_priority: $('m-pri').value, p_due: $('m-due').value || null };
+      t.priority = due.p_priority; t.due_date = due.p_due;
+      call('app_set_due', due).catch(e => toast('Due date NOT saved: ' + e.message));
+    }
+    const sign = readSign();
+    closeModal(); saveJob(t, args, note, sign);
   };
 }
 
@@ -1798,6 +1928,8 @@ $('logout-btn').onclick = () => {
 };
 $('pin-btn').onclick = changePin;
 $('add-person').onclick = () => editPerson(null);
+$('rules-btn').onclick = openRules;
+$('leave-btn').onclick = openLeave;
 $('more').onclick = () => loadTasks(true);
 let debounce;
 $('search').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() => { query = $('search').value.trim(); tasks = []; loadTasks(false); }, 350); };
@@ -1842,7 +1974,7 @@ document.addEventListener('visibilitychange', () => {
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
   if (!me || flushing || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
-  flush(); syncStatus(); storageStatus();
+  flush(); syncStatus(); storageStatus(); loadLeaves();
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
   if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
