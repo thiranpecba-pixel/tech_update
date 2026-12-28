@@ -401,6 +401,9 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .sig{display:block; max-width:100%; height:70px; margin-top:6px; background:#fff; border-radius:8px;}
   header.app button{white-space:nowrap;}
   @media (max-width:390px){ header.app button{padding-left:9px; padding-right:9px; font-size:12px;} }
+  .urgent-btn{display:block; width:100%; margin-top:8px; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--escalate); font-weight:700; font-family:inherit; cursor:pointer;}
+  .urgent-btn.on{color:var(--muted, var(--ink)); font-weight:600;}
+  .task-card.urgent{box-shadow:0 0 0 2px var(--escalate);}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -860,7 +863,7 @@ function renderList(fresh){
     const loc = t.location || 'No Location';
     if (loc !== last){ html += `<div class="location-title"><span>${esc(loc)}</span></div>`; last = loc; }
     const [label, value] = refOf(t);
-    html += `<div class="task-card${fresh && i < 12 ? ' enter' : ''}" style="--n:${i}" data-s="${esc(t.status.replace(/\s+/g,''))}" data-i="${i}">
+    html += `<div class="task-card${fresh && i < 12 ? ' enter' : ''}${t.priority === 'Urgent' && !done(t.status) ? ' urgent' : ''}" style="--n:${i}" data-s="${esc(t.status.replace(/\s+/g,''))}" data-i="${i}">
       <div class="top"><div><div class="merchant">${esc(t.merchant_name || '(no name)')}</div>
         <div class="meta">${esc(t.sub_category)}${t.machine_type ? ' · ' + esc(t.machine_type) : ''}</div></div>
         <span class="status-chip status-${esc(t.status.replace(/\s+/g,''))}">${esc(t.status)}</span></div>
@@ -870,6 +873,7 @@ function renderList(fresh){
       <div class="bottom"><span>${esc(t.task_code)}${t.technician ? ' · ' + esc(t.technician) : ''}</span>
         <span class="${t.delay_days > 3 ? 'delay-flag' : ''}">${t.delay_days == null ? '' : t.delay_days + (t.delay_days > 3 ? 'd overdue' : 'd')}</span></div>
       ${t.technician && !['Completed','Closed'].includes(t.status) ? `<button type="button" class="done-btn" data-done="${i}">✓ Mark completed</button>` : ''}
+      ${me.role !== 'tech' && !done(t.status) ? `<button type="button" class="urgent-btn${t.priority === 'Urgent' ? ' on' : ''}" data-urgent="${i}">${t.priority === 'Urgent' ? 'Remove urgent' : '🔥 Mark urgent'}</button>` : ''}
     </div>`;
   });
   $('list').innerHTML = html || '<div class="empty">No jobs here.</div>';
@@ -1240,6 +1244,19 @@ function dueEditor(t){
   if (me.role === 'tech') return row('Priority', t.priority) + row('Due', t.due_date && dayText(t.due_date));
   return `<label>Priority and due date</label><div class="due-row"><select id="m-pri">${['Normal','High','Urgent'].map(p => `<option ${p === (t.priority || 'Normal') ? 'selected' : ''}>${p}</option>`).join('')}</select>
     <input type="date" id="m-due" value="${String(t.due_date || '').slice(0, 10)}"></div>`;
+}
+
+async function toggleUrgent(btn){
+  const t = tasks[Number(btn.dataset.urgent)];
+  if (!t) return;
+  if (!navigator.onLine) return toast('No connection. Try again when online.');
+  const priority = t.priority === 'Urgent' ? 'Normal' : 'Urgent';
+  btn.disabled = true;
+  try{
+    await call('app_set_due', { p_id: String(t.id), p_priority: priority, p_due: t.due_date ? String(t.due_date).slice(0, 10) : null });
+    t.priority = priority; renderList();
+    toast(priority === 'Urgent' ? '🔥 Marked urgent' : 'Urgent removed');
+  }catch(e){ btn.disabled = false; toast('NOT saved: ' + e.message); }
 }
 
 /* ---------- technician leave ---------- */
@@ -1951,6 +1968,7 @@ document.addEventListener('click', e => {
   if ((el = q('[data-filter]'))){ filter = el.dataset.filter; tasks = []; return loadTasks(false); }
   if ((el = q('[data-copy]'))){ navigator.clipboard.writeText(el.dataset.copy).then(() => el.textContent = 'Copied').catch(()=>{}); return; }
   if ((el = q('[data-done]'))) return quickDone(el);
+  if ((el = q('[data-urgent]'))) return toggleUrgent(el);
   if ((el = q('[data-person]'))) return editPerson(people[el.dataset.person]);
   if (q('[data-close]') || (e.target.id === 'modal-bg' && pressedOutside && !locBusy)) return closeModal();
   if ((el = q('.task-card'))) openTask(tasks[el.dataset.i]);
