@@ -616,7 +616,7 @@ const SUPABASE_KEY = 'sb_publishable_C3dhOq_Bc3Yz6JSgHov_Gg_CaCyDDiD';
 const VAPID_PUBLIC = 'BCli-uaAVHJLhbMHDRLY54HbAAUEz-RATCISqxrCvfGi0AlbgxUTj2Z3a6Q3YaGKfzuhHue0k2isXUI05q85z88';   // public half of the notification key
 
 const TABS = [['New Installation','POS Courier'],['Field Visit','POS Field Visit'],['Field Transfer','POS Field Transfer'],['Breakdown','Breakdown'],['Service Agreement','Service Agreements']];
-const SET_STATUSES = ['Pending','Need Workshop Attention','Need Further Attention','Completed'];
+const SET_STATUSES = ['Pending','Need Workshop Attention','Need Further Attention','Completed','Closed'];
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -969,7 +969,7 @@ function saveJob(t, args, note, sign){
     const i = tasks.indexOf(t);
     if (i >= 0){ tasks.splice(i, 1); total--; }
   }
-  if (args.p_status === 'Completed' && before(item).status !== 'Completed'){
+  if (done(args.p_status) && !done(before(item).status)){
     item.holdUntil = Date.now() + 6000; putItem(item);
     renderList(); netBar(); undoToast(item);
     return setTimeout(flush, 6100);
@@ -980,7 +980,7 @@ function saveJob(t, args, note, sign){
 const before = item => item.before;
 /* a completion waits a few seconds, so a wrong tap can be taken back */
 function undoToast(item){
-  toast('Marked completed');
+  toast(item.args.p_status === 'Closed' ? 'Marked closed' : 'Marked completed');
   const t = $('toast'), b = document.createElement('button');
   b.textContent = 'Undo'; t.appendChild(b); t.style.pointerEvents = 'auto';
   clearTimeout(toastWait); toastWait = setTimeout(() => t.classList.remove('show'), 5800);
@@ -1367,7 +1367,7 @@ function openTask(t){
   });
   $('save-btn').onclick = () => {
     const note = $('m-note').value;
-    if (['Need Workshop Attention','Need Further Attention'].includes(status) && status !== t.status && !note.trim()){
+    if (['Need Workshop Attention','Need Further Attention','Closed'].includes(status) && status !== t.status && !note.trim()){
       $('modal-msg').textContent = 'Please add a short reason first.'; $('m-note').focus(); return;
     }
     const args = { p_id: t.id, p_status: status,
