@@ -1743,7 +1743,7 @@ async function loadBackup(){
         `<tr><td>${monthName(x.month)}</td><td>${x.n}</td><td style="text-align:right">
           <button data-bk="download" data-month="${x.month}" data-arch="${archived?1:''}">Download</button>
           ${archived ? `<button data-bk="restore" data-month="${x.month}" data-n="${x.n}">Restore</button>`
-            : `<button class="danger" data-bk="delete" data-month="${x.month}" data-n="${x.n}" data-open="${x.open || 0}" ${x.month >= d.this_month ? 'disabled title="This month is still running"' : ''}>Delete</button>`}
+            : `<button class="danger" data-bk="delete" data-month="${x.month}" data-n="${x.n}" data-open="${x.open || 0}" data-now="${x.month >= d.this_month ? (x.month > d.this_month ? 'future' : 'current') : ''}">Delete</button>`}
         </td></tr>`).join('')}</table></div>` : `<div class="empty" style="padding:14px">${archived ? 'Nothing deleted yet. A Restore button appears here after you delete a month.' : 'No jobs.'}</div>`}</div>`;
     $('bk-body').innerHTML =
       `<label class="bk-open"><input type="checkbox" id="bk-open" ${bkOpen ? 'checked' : ''}> Also delete jobs that are not completed</label>` +
@@ -1787,6 +1787,9 @@ async function backupAction(b){
   const { bk: action, month, n } = b.dataset, label = monthName(month);
   const withOpen = bkOpen && !b.dataset.arch, open = Number(b.dataset.open || 0);
   if (action === 'delete' && !confirm(`Delete ${n} ${withOpen ? '' : 'finished '}jobs of ${label}?\n\nA file is downloaded first. Their input tab rows are removed too. You can restore them later.`)) return;
+  if (action === 'delete' && b.dataset.now && !confirm(b.dataset.now === 'future'
+    ? `${label} is in the future, so these jobs have a wrong date.\n\nDelete them anyway?`
+    : `${label} is still running.\n\nAre you sure you want to delete this month?`)) return;
   if (action === 'delete' && withOpen && open && !confirm(`${open} of these jobs are NOT completed. Technicians will no longer see them.\n\nDelete them too?`)) return;
   if (action === 'restore' && !confirm(`Restore ${n} jobs of ${label}?`)) return;
   bkBusy = true; let done = 0, msg;
