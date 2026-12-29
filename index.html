@@ -1252,7 +1252,22 @@ async function openRules(){
 function dueEditor(t){
   if (me.role === 'tech') return row('Priority', t.priority) + row('Due', t.due_date && dayText(t.due_date));
   return `<label>Priority and due date</label><div class="due-row"><select id="m-pri">${['Normal','High','Urgent'].map(p => `<option ${p === (t.priority || 'Normal') ? 'selected' : ''}>${p}</option>`).join('')}</select>
-    <input type="date" id="m-due" value="${String(t.due_date || '').slice(0, 10)}"></div>`;
+    <input type="date" id="m-due" value="${String(t.due_date || '').slice(0, 10)}"></div>
+    ${done(t.status) ? '' : `<button type="button" class="urgent-btn${t.priority === 'Urgent' ? ' on' : ''}" id="m-urgent">${t.priority === 'Urgent' ? 'Remove urgent' : '🔥 Mark urgent'}</button>`}`;
+}
+async function modalUrgent(t){
+  if (!navigator.onLine) return $('modal-msg').textContent = 'No connection. Try again when online.';
+  const btn = $('m-urgent'), priority = t.priority === 'Urgent' ? 'Normal' : 'Urgent';
+  btn.disabled = true;
+  try{
+    await call('app_set_due', { p_id: String(t.id), p_priority: priority, p_due: t.due_date ? String(t.due_date).slice(0, 10) : null });
+    t.priority = priority; renderList();
+    $('m-pri').value = priority;
+    btn.classList.toggle('on', priority === 'Urgent');
+    btn.textContent = priority === 'Urgent' ? 'Remove urgent' : '🔥 Mark urgent';
+    toast(priority === 'Urgent' ? '🔥 Marked urgent' : 'Urgent removed');
+  }catch(e){ $('modal-msg').textContent = 'NOT saved: ' + e.message; }
+  btn.disabled = false;
 }
 
 async function toggleUrgent(btn){
@@ -1359,6 +1374,7 @@ function openTask(t){
   });
   showPast(t);
   signBox(t);
+  if ($('m-urgent')) $('m-urgent').onclick = () => modalUrgent(t);
   if ($('job-remove')) $('job-remove').onclick = () => removeJob(t);
   if ($('m-tech')){
     $('m-tech').querySelectorAll('option').forEach(o => { if (o.value && onLeave(o.value)) o.textContent = o.value + ' (on leave)'; });
