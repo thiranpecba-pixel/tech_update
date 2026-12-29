@@ -329,6 +329,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .done-btn.sure{background:var(--green); color:#fff; animation:pop .3s both;}
   .skel{height:104px; border-radius:14px; margin-bottom:10px; background:linear-gradient(90deg,var(--card) 25%,var(--grey-bg) 45%,var(--card) 65%) 0 0/300% 100%; animation:shine 1.2s linear infinite;}
   .map-link{display:block; text-align:center; margin:0 0 12px; padding:11px; border-radius:10px; background:var(--blue-bg); color:var(--blue); font-weight:700; font-size:14px; text-decoration:none;}
+  .map-row{display:flex; gap:8px; margin:0 0 8px;} .map-row > *{flex:1; margin:0; font-size:13px;}
   #modal-bg{animation:fade .2s both;}
   #modal{animation:sheet .32s cubic-bezier(.2,.8,.2,1) both;}
   #toast{position:fixed; left:50%; bottom:calc(86px + env(safe-area-inset-bottom)); transform:translate(-50%,20px); opacity:0; pointer-events:none; z-index:30;
@@ -723,6 +724,7 @@ function start(){
   netBar(); flush(); syncStatus(); storageStatus(true); startAlerts();
   $('leave-btn').hidden = me.role === 'tech';
   loadLeaves().then(() => { if (me && tasks.length) renderList(); });
+  loadPins();
 }
 function show(v, first){
   // Guard: only admins can ever open the dashboard or people views
@@ -1283,6 +1285,81 @@ async function toggleUrgent(btn){
   }catch(e){ btn.disabled = false; toast('NOT saved: ' + e.message); }
 }
 
+/* ---------- maps: exact shop locations ---------- */
+let pins = {};
+const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
+const pinKey = t => (clean(t.merchant_name) || clean(t.address)) ? (clean(t.merchant_name) + '|' + clean(t.address)).toLowerCase() : '';
+async function loadPins(){
+  try{ const p = await call('app_pins'); if (me){ pins = p || {}; remember('tt-pins', pins); } }
+  catch(e){ pins = recall('tt-pins') || {}; }
+}
+function mapText(t){
+  const parts = [clean(t.merchant_name), clean(t.address)].filter(Boolean);
+  const town = clean(t.location);
+  if (town && !clean(t.address).toLowerCase().includes(town.toLowerCase())) parts.push(town);
+  return parts.length ? parts.concat('Sri Lanka').join(', ') : '';
+}
+function mapBox(t){
+  const key = pinKey(t), pin = key && pins[key];
+  const q = encodeURIComponent(pin ? pin.lat + ',' + pin.lng : mapText(t));
+  const link = (href, text) => `<a class="map-link" target="_blank" rel="noopener" href="${href}">${text}</a>`;
+  let out = q ? `<div class="map-row">${link('https://www.google.com/maps/dir/?api=1&destination=' + q, '🧭 Directions')}${link('https://www.google.com/maps/search/?api=1&query=' + q, 'Open in Google Maps')}</div>` : '';
+  if (!key) return out;
+  out += `<div class="count-line">${pin ? `✓ Exact location saved${pin.by ? ' by ' + esc(pin.by) : ''}${pin.on ? ' on ' + dayText(pin.on) : ''}` : 'Searching by name and address. Save the exact location for next time.'}</div>`;
+  out += `<div class="map-row"><button type="button" class="ghost" data-pin="here">📍 I am at the shop</button><button type="button" class="ghost" data-pin="paste">Paste location</button>${pin && me.role !== 'tech' ? '<button type="button" class="ghost" data-pin="remove">Remove</button>' : ''}</div>`;
+  return out;
+}
+/* accepts "6.0329, 80.2168" or a full Google Maps address */
+function readPoint(text){
+  let v = String(text || '');
+  try{ v = decodeURIComponent(v); }catch(e){}
+  const n = '(-?\\d{1,3}\\.\\d{3,})';
+  const m = v.match(new RegExp('!3d' + n + '!4d' + n)) || v.match(new RegExp('[?&](?:q|query|destination|ll)=' + n + ',\\s*\\+?' + n))
+    || v.match(new RegExp('@' + n + ',' + n)) || v.match(new RegExp('^\\s*' + n + '\\s*,\\s*' + n + '\\s*$'));
+  if (!m) return null;
+  const lat = Number(m[1]), lng = Number(m[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+function wireMap(t){
+  const box = $('m-map');                          // stays tied to this job if another is opened
+  const say = m => $('modal-msg').textContent = m;
+  const redraw = () => { box.innerHTML = mapBox(t); wireMap(t); };
+  const save = async (lat, lng) => {
+    try{
+      await call('app_pin_set', { p_key: pinKey(t), p_lat: lat, p_lng: lng });
+      pins[pinKey(t)] = { lat, lng, by: me.name, on: colomboDay() }; remember('tt-pins', pins);
+      say(''); redraw(); toast('📍 Exact location saved');
+    }catch(e){ say('NOT saved: ' + e.message); }
+  };
+  box.querySelectorAll('[data-pin]').forEach(b => b.onclick = async () => {
+    if (!navigator.onLine) return toast('No connection. Try again when online.');
+    const what = b.dataset.pin;
+    if (what === 'remove'){
+      if (!confirm('Remove the saved location for this shop?')) return;
+      try{ await call('app_pin_remove', { p_key: pinKey(t) }); delete pins[pinKey(t)]; remember('tt-pins', pins); redraw(); }
+      catch(e){ say(e.message); }
+      return;
+    }
+    if (what === 'paste'){
+      const text = prompt('In Google Maps, press and hold on the shop, copy the two numbers, and paste them here.');
+      if (text === null) return;
+      const pt = readPoint(text);
+      if (!pt) return say('Could not read it. Paste the two numbers, like 6.0329, 80.2168 (short links do not work).');
+      if ((pt.lat < 5.7 || pt.lat > 10 || pt.lng < 79.4 || pt.lng > 82.1) && !confirm('This point is outside Sri Lanka. Save anyway?')) return;
+      return save(pt.lat, pt.lng);
+    }
+    if (!navigator.geolocation) return say('This phone cannot give a location.');
+    if (pins[pinKey(t)] && !confirm('Replace the saved location with where you are now?')) return;
+    b.disabled = true; say('Finding your location…');
+    navigator.geolocation.getCurrentPosition(pos => {
+      const c = pos.coords; b.disabled = false; say('');
+      if (c.accuracy > 100 && !confirm(`The phone is only sure to about ${Math.round(c.accuracy)} metres. Save anyway?`)) return;
+      save(Number(c.latitude.toFixed(6)), Number(c.longitude.toFixed(6)));
+    }, err => { b.disabled = false; say(err.code === 1 ? 'Location is blocked. Allow location for this app and try again.' : 'Could not find your location. Try again near a door or outside.'); },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+
 /* ---------- technician leave ---------- */
 let leaveList = [];
 const onLeave = (name, day = colomboDay()) => leaveList.find(l => l.name === name && l.from <= day && l.to >= day);
@@ -1353,7 +1430,7 @@ function openTask(t){
   if (me.role === 'lead') techs.unshift(me.name);
   const leads = names.filter(n => n.role === 'lead').map(n => n.name);
   openModal(`<h2>${esc(t.merchant_name || t.task_code)}</h2><div class="addr">${esc(t.address)}</div>
-    ${t.address || t.location ? `<a class="map-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([t.merchant_name, t.address || t.location].filter(Boolean).join(', '))}">Open in Google Maps</a>` : ''}
+    <div id="m-map">${mapBox(t)}</div>
     ${row('Job', t.task_code)}${row('Category', t.category + ' — ' + t.sub_category)}${row('Bank/Customer', t.bank_customer)}
     ${row(label, value)}${t.sub_category==='Service Agreement' && t.serial ? row('SA No', t.ref_no) : ''}
     ${row('Machine', t.machine_type)}${row('Trackable SR ID', t.trackable_sr_id)}${row('Assigned on', t.date_assigned)}
@@ -1373,6 +1450,7 @@ function openTask(t){
     const n = $('m-note'); n.value = (n.value.trim() ? n.value.trim() + '. ' : '') + b.dataset.quick;
   });
   showPast(t);
+  wireMap(t);
   signBox(t);
   if ($('m-urgent')) $('m-urgent').onclick = () => modalUrgent(t);
   if ($('job-remove')) $('job-remove').onclick = () => removeJob(t);
@@ -2096,7 +2174,7 @@ document.addEventListener('visibilitychange', () => {
 /* refresh once a minute, only while the first page is on screen */
 function refresh(){
   if (!me || flushing || document.visibilityState !== 'visible' || $('modal-bg').style.display === 'flex') return;
-  flush(); syncStatus(); storageStatus(); loadLeaves();
+  flush(); syncStatus(); storageStatus(); loadLeaves(); loadPins();
   if (view === 'jobs' && tasks.length <= 50) loadTasks(false);
   if (view === 'dash' && me.role === 'admin') loadDashboard();
 }
