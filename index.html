@@ -408,6 +408,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .bk-open input{width:20px; height:20px;}
   .bk-cat{display:flex; gap:10px; align-items:center; margin:0 0 12px; font-weight:700;}
   .bk-cat select{flex:1; max-width:320px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-family:inherit; font-size:15px;}
+  .remove-btn{display:block; width:100%; margin-top:10px; padding:10px; border-radius:10px; border:1px solid var(--escalate); background:var(--card); color:var(--escalate); font-weight:700; font-family:inherit; cursor:pointer;}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -580,6 +581,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
       <select id="loc-lead"></select>
       <label><input type="checkbox" id="loc-move" checked> Also move open jobs to this lead</label>
       <button class="primary" id="loc-save">Assign</button>
+      <button type="button" class="remove-btn" id="loc-del">Remove</button>
     </div>
   </main>
 
@@ -1347,12 +1349,14 @@ function openTask(t){
     <label>Add a note</label><div class="quick">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div><textarea id="m-note" rows="3" placeholder="Reason for delay, parts needed…"></textarea>
     <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save update</button></div>
     <div id="modal-msg"></div>
+    ${me.role === 'admin' ? '<button type="button" class="remove-btn" id="job-remove">Remove this job</button>' : ''}
     ${me.role === 'admin' ? '<label>History</label><div id="m-log" class="count-line">Loading…</div>' : ''}`);
   $('modal').querySelectorAll('[data-quick]').forEach(b => b.onclick = () => {
     const n = $('m-note'); n.value = (n.value.trim() ? n.value.trim() + '. ' : '') + b.dataset.quick;
   });
   showPast(t);
   signBox(t);
+  if ($('job-remove')) $('job-remove').onclick = () => removeJob(t);
   if ($('m-tech')){
     $('m-tech').querySelectorAll('option').forEach(o => { if (o.value && onLeave(o.value)) o.textContent = o.value + ' (on leave)'; });
   }
@@ -1444,7 +1448,9 @@ function editPerson(p){
     <label>Locations covered (tech leads, separated by commas)</label><textarea id="u-loc" rows="4">${esc(p && p.locations)}</textarea>
     <label>${p ? 'New PIN (leave empty to keep)' : 'PIN (4 to 8 digits)'}</label><input type="text" id="u-pin" inputmode="numeric" maxlength="8">
     <label><input type="checkbox" id="u-active" ${!p || p.active ? 'checked' : ''}> Active</label>
-    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>`);
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>
+    ${p && p.name !== me.name ? '<button type="button" class="remove-btn" id="u-remove">Remove this person</button>' : ''}`);
+  if ($('u-remove')) $('u-remove').onclick = () => removePerson(p);
   $('save-btn').onclick = async () => {
     try{
       const r = await call('app_save_user', { p_id: p ? p.id : null, p_name: p ? p.name : $('u-name').value, p_role: $('u-role').value,
@@ -1453,6 +1459,58 @@ function editPerson(p){
       closeModal(); names = await rpc('app_names'); loadPeople();
     }catch(e){ $('modal-msg').textContent = e.message; }
   };
+}
+async function removePerson(p){
+  let count;
+  try{ count = await call('app_user_jobs', { p_id: String(p.id) }); }catch(e){ return $('modal-msg').textContent = e.message; }
+  const others = names.filter(n => n.name !== p.name && (n.role === 'lead' || (n.role === 'tech' && p.role !== 'lead'))).map(n => n.name);
+  openModal(`<h2>Remove ${esc(p.name)}</h2><div class="addr">${count ? `${count} open job(s) are with this person.` : 'No open jobs.'} Completed jobs keep the name.</div>
+    ${count || p.role === 'lead' ? `<label>${count ? 'Give the open jobs to' : 'Give technicians and locations to (optional)'}</label><select id="rm-to">${opts(others, '', 'Choose…')}</select>` : ''}
+    <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn" class="danger">Remove</button></div><div id="modal-msg"></div>`);
+  $('save-btn').onclick = async () => {
+    const to = $('rm-to') ? $('rm-to').value : '';
+    if (count && !to) return $('modal-msg').textContent = 'Choose who takes over the open jobs.';
+    if (!confirm(`Remove ${p.name}?${count ? `\n${count} open job(s) will move to ${to}.` : ''}\nThis cannot be undone.`)) return;
+    $('save-btn').disabled = true;
+    try{
+      let r;
+      do{
+        r = await call('app_remove_user', { p_id: String(p.id), p_to: to });
+        if (r.left) $('modal-msg').textContent = `Moving jobs… ${r.left} left. Keep this open.`;
+      } while (r.left);
+      closeModal(); names = await rpc('app_names'); loadPeople(); tasks = [];
+      toast(r.deactivated ? `${p.name} could not be fully removed, so is now not active` : `${p.name} removed`);
+    }catch(e){ $('save-btn').disabled = false; $('modal-msg').textContent = e.message; }
+  };
+}
+async function removeJob(t){
+  if (!navigator.onLine) return toast('No connection. Try again when online.');
+  if (!confirm(`Remove this job?\n${t.task_code} · ${t.merchant_name || ''}\n\nIt also leaves the input tab. You can restore it from Backup > Deleted jobs.`)) return;
+  try{
+    await call('app_remove_job', { p_id: String(t.id) });
+    closeModal();
+    const i = tasks.indexOf(t);
+    if (i >= 0){ tasks.splice(i, 1); total--; renderList(); }
+    toast('Job removed');
+    const box = $('toast'), undo = document.createElement('button');
+    undo.textContent = 'Undo'; box.appendChild(undo); box.style.pointerEvents = 'auto';
+    clearTimeout(toastWait); toastWait = setTimeout(() => box.classList.remove('show'), 8000);
+    undo.onclick = async () => {
+      try{ await call('app_unremove_job', { p_id: String(t.id) }); toast('Job is back'); tasks = []; loadTasks(false); }
+      catch(e){ toast('Could not undo: ' + e.message); }
+    };
+  }catch(e){ toast('NOT removed: ' + e.message); }
+}
+async function removeLocations(){
+  const picked = [...locPicked];
+  if (!confirm(`Remove ${picked.length} location(s)?\n${picked.slice(0, 5).join(', ')}${picked.length > 5 ? '…' : ''}\n\nThey are taken off every tech lead. Jobs are not changed.`)) return;
+  $('loc-del').disabled = true; $('loc-msg').textContent = 'Removing…';
+  try{
+    const open = await call('app_remove_locations', { p_locations: picked });
+    locPicked.clear(); await loadLocations();
+    $('loc-msg').textContent = `Removed.` + (open ? ` ${open} still have open jobs, so they stay until those are completed.` : '');
+  }catch(e){ $('loc-msg').textContent = 'Not removed: ' + e.message; }
+  $('loc-del').disabled = false;
 }
 function changePin(){
   openModal(`<h2>Change PIN</h2><label>Current PIN</label><input type="password" id="old-pin" inputmode="numeric">
@@ -1690,6 +1748,7 @@ function renderLocations(){
   }).join('') || '<div class="empty">Nothing here.</div>';
   $('loc-bar').hidden = !locPicked.size;
   $('loc-save').textContent = `Assign ${locPicked.size} location${locPicked.size===1?'':'s'}`;
+  $('loc-del').textContent = `Remove ${locPicked.size} location${locPicked.size===1?'':'s'}`;
 }
 async function saveLocations(){
   const choice = $('loc-lead').value;
@@ -1713,6 +1772,7 @@ async function saveLocations(){
 $('loc-search').oninput = renderLocations;
 $('loc-city').onclick = assignByCity;
 $('loc-save').onclick = saveLocations;
+$('loc-del').onclick = removeLocations;
 $('loc-list').oninput = e => { if (e.target.dataset.newloc) locHint(e.target); };
 $('loc-list').onkeydown = e => { if (e.key === 'Enter' && e.target.dataset.newloc) addLocations(e.target.dataset.newloc); };
 $('loc-list').onchange = e => {
