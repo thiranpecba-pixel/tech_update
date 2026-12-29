@@ -22,7 +22,10 @@ self.addEventListener('fetch', e => {
 });
 self.addEventListener('push', e => {
   const d = e.data ? e.data.json() : {};
-  e.waitUntil(self.registration.showNotification(d.title || 'New job', { body: d.body || '', icon:'icon-192.png', badge:'icon-192.png' }));
+  const options = { body: d.body || '', icon:'icon-192.png', badge:'icon-192.png' };
+  // urgent: long vibration, and it stays on screen until it is tapped or cleared
+  if (String(d.title).includes('Urgent')) Object.assign(options, { vibrate:[400,150,400,150,400], requireInteraction:true, tag:'urgent', renotify:true });
+  e.waitUntil(self.registration.showNotification(d.title || 'New job', options));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
