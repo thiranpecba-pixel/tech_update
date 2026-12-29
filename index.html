@@ -409,6 +409,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .bk-cat{display:flex; gap:10px; align-items:center; margin:0 0 12px; font-weight:700;}
   .bk-cat select{flex:1; max-width:320px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-family:inherit; font-size:15px;}
   .remove-btn{display:block; width:100%; margin-top:10px; padding:10px; border-radius:10px; border:1px solid var(--escalate); background:var(--card); color:var(--escalate); font-weight:700; font-family:inherit; cursor:pointer;}
+  .location-title.hot{color:var(--escalate);}
   .net-bar{padding:8px 14px; font-size:12.5px; font-weight:600; text-align:center; background:var(--grey-bg); color:var(--navy-2);}
   .net-bar.warn{background:var(--amber-bg); color:#7A4A0E;}
   .net-bar.bad{background:var(--escalate-bg); color:var(--escalate);}
@@ -865,13 +866,15 @@ function renderList(fresh){
   const range = (canFilterDates() && dateSel) ? ` · ${dateSel}` : '';
   $('count-line').textContent = total ? `Showing ${tasks.length} of ${total} job${total===1?'':'s'}${range}` : '';
   let last = null, html = '';
+  const hot = t => t.priority === 'Urgent' && !done(t.status);
+  tasks.sort((a, b) => hot(b) - hot(a));             // urgent first; everything else keeps its order
   tasks.forEach((t, i) => {
-    const loc = t.location || 'No Location';
-    if (loc !== last){ html += `<div class="location-title"><span>${esc(loc)}</span></div>`; last = loc; }
+    const loc = hot(t) ? '🔥 Urgent' : t.location || 'No Location';
+    if (loc !== last){ html += `<div class="location-title${hot(t) ? ' hot' : ''}"><span>${esc(loc)}</span></div>`; last = loc; }
     const [label, value] = refOf(t);
     html += `<div class="task-card${fresh && i < 12 ? ' enter' : ''}${t.priority === 'Urgent' && !done(t.status) ? ' urgent' : ''}" style="--n:${i}" data-s="${esc(t.status.replace(/\s+/g,''))}" data-i="${i}">
       <div class="top"><div><div class="merchant">${esc(t.merchant_name || '(no name)')}</div>
-        <div class="meta">${esc(t.sub_category)}${t.machine_type ? ' · ' + esc(t.machine_type) : ''}</div></div>
+        <div class="meta">${esc(t.sub_category)}${t.machine_type ? ' · ' + esc(t.machine_type) : ''}${hot(t) && t.location ? ' · ' + esc(t.location) : ''}</div></div>
         <span class="status-chip status-${esc(t.status.replace(/\s+/g,''))}">${esc(t.status)}</span></div>
       ${value ? `<div class="ref-row"><span class="ref-label">${label}:</span><span class="ref-value">${esc(value)}</span>
         <button type="button" class="copy-btn" data-copy="${esc(value)}" title="Copy" style="width:auto;padding:0 6px;font-size:11px">Copy</button></div>` : ''}
