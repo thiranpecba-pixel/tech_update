@@ -329,6 +329,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyLook)
   .done-btn.sure{background:var(--green); color:#fff; animation:pop .3s both;}
   .skel{height:104px; border-radius:14px; margin-bottom:10px; background:linear-gradient(90deg,var(--card) 25%,var(--grey-bg) 45%,var(--card) 65%) 0 0/300% 100%; animation:shine 1.2s linear infinite;}
   .map-link{display:block; text-align:center; margin:0 0 12px; padding:11px; border-radius:10px; background:var(--blue-bg); color:var(--blue); font-weight:700; font-size:14px; text-decoration:none;}
+  .wait-row{display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;} .wait-row button{width:auto; margin:0;}
   .map-row{display:flex; gap:8px; margin:0 0 8px;} .map-row > *{flex:1; margin:0; font-size:13px;}
   #modal-bg{animation:fade .2s both;}
   #modal{animation:sheet .32s cubic-bezier(.2,.8,.2,1) both;}
@@ -1534,15 +1535,22 @@ async function loadPeople(){
     people = await call('app_users');
     $('people').innerHTML = '<div class="dash-table-wrap"><table class="dash-table"><tr><th>Name</th><th>Role</th><th>Tech lead</th><th>Active</th></tr>' +
       people.map((p,i) => `<tr class="click" data-person="${i}"><td>${esc(p.name)}</td><td>${p.role}</td><td>${esc(p.lead_name)}</td><td>${p.active?'Yes':'No'}</td></tr>`).join('') + '</table></div>';
-  }catch(e){ $('people').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }catch(e){ $('people').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  let waiting = [];
+  try{ waiting = await call('app_sheet_people') || []; }catch(e){}      // the list above still works without it
+  if (!waiting.length) return;
+  $('people').insertAdjacentHTML('afterbegin', `<div class="past"><b>On the Sheet, not in the app yet</b>${waiting.map((w, i) =>
+    `<div class="wait-row"><span>${esc(w.name)} · ${w.role === 'lead' ? 'tech lead' : 'technician'}</span><button type="button" class="ghost" data-wait="${i}">Add</button></div>`).join('')}</div>`);
+  $('people').querySelectorAll('[data-wait]').forEach(b => b.onclick = () => editPerson(null, waiting[Number(b.dataset.wait)]));
 }
-function editPerson(p){
+function editPerson(p, sheet){
+  const from = p || sheet;                         // details to start with
   const leads = names.filter(n => n.role === 'lead').map(n => n.name);
   openModal(`<h2>${p ? esc(p.name) : 'Add person'}</h2>
-    ${p ? '' : '<label>Name</label><input type="text" id="u-name">'}
-    <label>Role</label><select id="u-role">${['tech','lead','admin'].map(r => `<option ${p&&p.role===r?'selected':''}>${r}</option>`).join('')}</select>
-    <label>Tech lead (technicians)</label><select id="u-lead">${opts(leads, p && p.lead_name, 'None')}</select>
-    <label>Locations covered (tech leads, separated by commas)</label><textarea id="u-loc" rows="4">${esc(p && p.locations)}</textarea>
+    ${p ? '' : `<label>Name</label><input type="text" id="u-name" value="${esc(sheet && sheet.name)}">`}
+    <label>Role</label><select id="u-role">${['tech','lead','admin'].map(r => `<option ${from&&from.role===r?'selected':''}>${r}</option>`).join('')}</select>
+    <label>Tech lead (technicians)</label><select id="u-lead">${opts(leads, from && (leads.find(n => n.toLowerCase() === String(from.lead_name).toLowerCase()) || from.lead_name), 'None')}</select>
+    <label>Locations covered (tech leads, separated by commas)</label><textarea id="u-loc" rows="4">${esc(from && from.locations)}</textarea>
     <label>${p ? 'New PIN (leave empty to keep)' : 'PIN (4 to 8 digits)'}</label><input type="text" id="u-pin" inputmode="numeric" maxlength="8">
     <label><input type="checkbox" id="u-active" ${!p || p.active ? 'checked' : ''}> Active</label>
     <div id="modal-actions"><button id="cancel-btn" data-close>Cancel</button><button id="save-btn">Save</button></div><div id="modal-msg"></div>
